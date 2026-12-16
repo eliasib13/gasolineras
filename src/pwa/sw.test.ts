@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 const ORIGIN = 'https://app.test';
 const SCOPE = 'https://app.test/';
 const MITECO_URL =
-  'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/38';
+  'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/38';
 const SHELL_URLS = [
   'https://app.test/',
   'https://app.test/index.html',

@@ -68,7 +68,7 @@ Your location is used in the browser to sort stations and centre the map; the ap
 
 ## Data sources
 
-- Prices and station data: [Spanish government fuel price service](https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/help)
+- Prices and station data: [Spanish government fuel price service](https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/help)
 - Map: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 
 This is an unofficial project. Prices may be out of date, so check them at the station.

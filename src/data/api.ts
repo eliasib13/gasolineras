@@ -3,7 +3,7 @@ import { parseResponse } from './parse';
 import { filterTenerife } from './tenerife';
 
 export const MITECO_URL =
-  'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/38';
+  'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/38';
 
 export class FetchError extends Error {
   override name = 'FetchError';

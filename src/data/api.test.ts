@@ -162,7 +162,7 @@ describe('fetchStations', () => {
     await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true });
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(
-      'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/38',
+      'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/38',
     );
     expect(MITECO_URL).toBe(url);
     expect((init.headers as Record<string, string>).Accept).toBe('application/json');
