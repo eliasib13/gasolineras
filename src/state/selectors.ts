@@ -61,6 +61,7 @@ export function markerModels(items: StationListItem[], selectedId: string | null
     lon: i.station.lon,
     label: formatPriceShort(i.price),
     tier: i.tier,
+    price: i.price,
     selected: i.station.id === selectedId,
     cheapest: i.isCheapest,
   }));

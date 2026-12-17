@@ -9,7 +9,7 @@ A mobile-first web app that shows current fuel prices at petrol stations in Spai
 ## Features
 
 - **Areas:** choose any of the 60 areas (provinces and, in the Canary and Balearic Islands, islands) the price service offers. The choice is saved with your other settings. Existing users keep Tenerife.
-- **Price map:** every station selling the chosen fuel, with price pins coloured by price tier and the cheapest highlighted. Nearby pins are grouped until the zoom level leaves enough clear space to show them separately.
+- **Price map:** every station selling the chosen fuel, with price pins coloured by price tier and the cheapest highlighted. Nearby pins are grouped, each group takes the colour of its cheapest station, until the zoom level leaves enough clear space to show them separately.
 - **Map styles:** switch between OpenStreetMap, CARTO Voyager and CARTO Positron (the CARTO styles need `VITE_CARTO_KEY`).
 - **Sortable list:** nearest first or cheapest first. Without a location, the list is sorted by price.
 - **Search:** filter by brand, street, locality, municipality or postal code, ignoring accents and case.

@@ -1,12 +1,18 @@
 /// <reference types="leaflet.markercluster" />
 import L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
+import type { PriceTier } from '../types';
+import { formatPriceShort } from '../domain/format';
 import { S } from '../ui/strings';
 
 declare module 'leaflet' {
   interface MarkerOptions {
     /** The station has the lowest price: its group shows the coin badge. */
     cheapest?: boolean;
+    /** Price tier of the station, for the colour of its group. */
+    tier?: PriceTier;
+    /** Price in EUR/L, to find the cheapest station of a group. */
+    price?: number;
   }
 }
 
@@ -45,14 +51,23 @@ export function spreadPositions(count: number, center: L.Point): L.Point[] {
   });
 }
 
-function hasCheapest(cluster: L.MarkerCluster): boolean {
-  return cluster.getAllChildMarkers().some((m) => m.options.cheapest === true);
+interface GroupInfo { tier: PriceTier; price: string; cheapest: boolean }
+
+function groupInfo(cluster: L.MarkerCluster): GroupInfo {
+  let best: L.Marker | null = null;
+  let cheapest = false;
+  for (const m of cluster.getAllChildMarkers()) {
+    if (m.options.cheapest === true) cheapest = true;
+    if (best === null || (m.options.price ?? Infinity) < (best.options.price ?? Infinity)) best = m;
+  }
+  return { tier: best?.options.tier ?? 't3', price: formatPriceShort(best?.options.price ?? 0), cheapest };
 }
 
 function createGroupIcon(cluster: L.MarkerCluster): L.DivIcon {
+  const { tier, cheapest } = groupInfo(cluster);
   return L.divIcon({
     html: String(cluster.getChildCount()),
-    className: hasCheapest(cluster) ? 'pin-group pin-group--cheapest' : 'pin-group',
+    className: `pin-group pin-group--${tier}${cheapest ? ' pin-group--cheapest' : ''}`,
     iconSize: [GROUP_SIZE_PX, GROUP_SIZE_PX],
   });
 }
@@ -70,7 +85,10 @@ export function createPinGroups(opts: { animate: boolean; bottomInset: () => num
     maxClusterRadius: GROUP_RADIUS_PX,
     animate: opts.animate,
     iconCreateFunction: createGroupIcon,
-    clusterLabel: (cluster) => S.pinGroup(cluster.getChildCount(), hasCheapest(cluster)),
+    clusterLabel: (cluster) => {
+      const { price, cheapest } = groupInfo(cluster);
+      return S.pinGroup(cluster.getChildCount(), price, cheapest);
+    },
     showCoverageOnHover: false,
     zoomToBoundsOnClick: false,
     spiderfyShapePositions: spreadPositions,

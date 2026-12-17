@@ -98,6 +98,8 @@ export function createMapView(
       riseOnHover: true,
       zIndexOffset: vm.selected ? 1000 : vm.cheapest ? 500 : 0,
       cheapest: vm.cheapest,
+      tier: vm.tier,
+      price: vm.price,
     });
     marker.on('click', () => clickCb?.(vm.id));
     // Leaflet 1.9 does not turn Enter into a click.

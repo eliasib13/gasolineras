@@ -68,7 +68,8 @@ export interface StationListItem {
 export interface MarkerViewModel {
   id: string; lat: number; lon: number;
   label: string;              // formatted price without unit, e.g. "1,529"
-  tier: PriceTier; selected: boolean; cheapest: boolean;
+  tier: PriceTier; price: number;   // raw EUR/L, used to colour groups
+  selected: boolean; cheapest: boolean;
 }
 
 export interface Component<P> { el: HTMLElement; update(props: P): void; }
