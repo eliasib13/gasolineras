@@ -1,10 +1,10 @@
 # Gasolineras
 
-[![Test and deploy](https://github.com/eliasib13/tenerife-gas-prices/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/eliasib13/tenerife-gas-prices/actions/workflows/deploy.yml)
+[![Test and deploy](https://github.com/eliasib13/gasolineras/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/eliasib13/gasolineras/actions/workflows/deploy.yml)
 
 A mobile-first web app that shows current fuel prices at petrol stations in Spain on a map and in a list. The interface is in Spanish.
 
-**Live app: <https://eliasib13.github.io/tenerife-gas-prices/>**
+**Live app: <https://eliasib13.github.io/gasolineras/>**
 
 ## Features
 
