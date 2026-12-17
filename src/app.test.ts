@@ -1,195 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from './app';
-import type { App, AppDeps } from './app';
-import { FetchError } from './data/api';
-import { formatWhen } from './domain/time';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDistance } from './domain/format';
 import { haversineKm } from './domain/geo';
-import { loadCachedStations, saveCachedStations } from './state/stationCache';
+import { loadCachedStations } from './state/stationCache';
 import { PREFS_KEY } from './state/preferences';
 import { S } from './ui/strings';
+import {
+  banner, btn, byLabel, cachedWhen, chooseArea, deferred, fetchError, flush, lastMarkers, memoryStorage, rafQueue,
+  result, rows, seedCache, setup, stA, stB, stC, useAppHarness, type Harness,
+} from './test/appHarness';
 import { makeStation } from './test/factories';
-import type { FetchErrorKind, MarkerViewModel, Station, StationsResult } from './types';
+import type { StationsResult } from './types';
 
-const START = new Date('2026-11-23T23:00:00Z');
-const SOURCE_DATE = new Date('2026-11-23T22:36:13Z');
-
-const stA = makeStation({ id: 'A', brand: 'ALFA', lat: 28.1, lon: -16.7, prices: { g95: 1.5 } });
-const stB = makeStation({ id: 'B', brand: 'BETA', lat: 28.3, lon: -16.4, prices: { g95: 1.4 } });
-const stC = makeStation({ id: 'C', brand: 'CEPSA', lat: 28.2, lon: -16.5, prices: { diesel: 1.6 } });
-
-function result(stations: Station[]): StationsResult {
-  return { stations, sourceDate: SOURCE_DATE, fetchedAt: new Date(Date.now()) };
-}
-
-function fetchError(kind: FetchErrorKind): Error {
-  const e = Object.create(FetchError.prototype) as { kind: FetchErrorKind; message: string; name: string };
-  e.kind = kind;
-  e.message = kind;
-  e.name = 'FetchError';
-  return e as unknown as Error;
-}
-
-function deferred<T>() {
-  let resolve!: (v: T) => void;
-  let reject!: (e: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-function memoryStorage() {
-  const m = new Map<string, string>();
-  return {
-    getItem: (k: string) => (m.has(k) ? (m.get(k) as string) : null),
-    setItem: vi.fn((k: string, v: string) => {
-      m.set(k, v);
-    }),
-    removeItem: (k: string) => {
-      m.delete(k);
-    },
-    map: m,
-  };
-}
-
-interface Harness {
-  app: App;
-  root: HTMLElement;
-  fetchStations: ReturnType<typeof vi.fn>;
-  map: Record<string, ReturnType<typeof vi.fn>>;
-  createMapView: ReturnType<typeof vi.fn>;
-  mapContainerState: { connectedUnderRoot: boolean | null; childCountAtCall: number | null };
-  markerClick: (id: string) => void;
-  geo: {
-    success: (lat: number, lon: number, acc?: number) => void;
-    error: (code: number) => void;
-    clearWatch: ReturnType<typeof vi.fn>;
-    watchPosition: ReturnType<typeof vi.fn>;
-  };
-  storage: ReturnType<typeof memoryStorage>;
-  win: EventTarget;
-  doc: EventTarget & { visibilityState: string };
-}
-
-let current: Harness | null = null;
-let rafQueue: FrameRequestCallback[] = [];
-
-async function flush() {
-  await vi.advanceTimersByTimeAsync(0);
-}
-
-function setup(opts: {
-  fetch?: () => Promise<StationsResult>;
-  storage?: ReturnType<typeof memoryStorage> | null;
-  prepare?: (storage: ReturnType<typeof memoryStorage>) => void;
-  online?: boolean;
-} = {}): Harness {
-  const root = document.createElement('div');
-  document.body.appendChild(root);
-  const storage = opts.storage === undefined ? memoryStorage() : opts.storage;
-  if (storage && opts.prepare) opts.prepare(storage);
-  let markerCb: (id: string) => void = () => {};
-  const map: Record<string, ReturnType<typeof vi.fn>> = {
-    setStations: vi.fn(),
-    setUserPosition: vi.fn(),
-    focus: vi.fn(),
-    fitTenerife: vi.fn(),
-    onMarkerClick: vi.fn((cb: (id: string) => void) => {
-      markerCb = cb;
-    }),
-    invalidateSize: vi.fn(),
-    destroy: vi.fn(),
-    getCenter: vi.fn(() => ({ lat: 28.2, lon: -16.5 })),
-    getZoom: vi.fn(() => 10),
-  };
-  const fetchStations = vi.fn(opts.fetch ?? (() => Promise.resolve(result([stA, stB, stC]))));
-  let onOk: (p: unknown) => void = () => {};
-  let onErr: (e: unknown) => void = () => {};
-  const clearWatch = vi.fn();
-  const watchPosition = vi.fn((ok: (p: unknown) => void, err: (e: unknown) => void) => {
-    onOk = ok;
-    onErr = err;
-    return 7;
-  });
-  const win = new EventTarget();
-  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
-  const mapContainerState: Harness['mapContainerState'] = { connectedUnderRoot: null, childCountAtCall: null };
-  const createMapViewMock = vi.fn((el: HTMLElement, _opts?: unknown) => {
-    mapContainerState.connectedUnderRoot = el.isConnected && el.parentElement === root;
-    mapContainerState.childCountAtCall = root.children.length;
-    return map as unknown as ReturnType<AppDeps['createMapView']>;
-  });
-  const deps = {
-    root,
-    fetchStations,
-    geolocation: { watchPosition, clearWatch, getCurrentPosition: vi.fn() } as unknown as Geolocation,
-    createMapView: createMapViewMock,
-    storage,
-    now: () => new Date(Date.now()),
-    isOnline: () => opts.online ?? true,
-    win,
-    doc,
-    platform: 'other' as const,
-  } satisfies AppDeps;
-  const app = createApp(deps);
-  current = {
-    app,
-    root,
-    fetchStations,
-    map,
-    createMapView: createMapViewMock,
-    mapContainerState,
-    markerClick: (id) => markerCb(id),
-    geo: {
-      success: (lat, lon, acc = 20) =>
-        onOk({ coords: { latitude: lat, longitude: lon, accuracy: acc }, timestamp: Date.now() }),
-      error: (code) => onErr({ code, message: 'x', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }),
-      clearWatch,
-      watchPosition,
-    },
-    storage: storage as ReturnType<typeof memoryStorage>,
-    win,
-    doc,
-  };
-  return current;
-}
-
-const rows = (h: Harness) => Array.from(h.root.querySelectorAll('.station-row'));
-const banner = (h: Harness) => h.root.querySelector('.banner') as HTMLElement;
-const btn = (h: Harness, text: string) =>
-  Array.from(h.root.querySelectorAll('button')).find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
-const byLabel = (h: Harness, label: string) =>
-  h.root.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement;
-const lastMarkers = (h: Harness) => {
-  const calls = h.map.setStations!.mock.calls;
-  return calls[calls.length - 1]![0] as MarkerViewModel[];
-};
-const seedCache = (storage: ReturnType<typeof memoryStorage>, stations: Station[] = [stA, stB]) => {
-  saveCachedStations(storage, { stations, sourceDate: SOURCE_DATE, fetchedAt: new Date('2026-11-23T22:40:00Z') });
-};
-const cachedWhen = () => formatWhen(SOURCE_DATE, new Date(Date.now()));
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  vi.setSystemTime(START);
-  rafQueue = [];
-  const raf = (cb: FrameRequestCallback) => {
-    rafQueue.push(cb);
-    return rafQueue.length;
-  };
-  vi.stubGlobal('requestAnimationFrame', raf);
-  (window as unknown as { requestAnimationFrame: typeof raf }).requestAnimationFrame = raf;
-});
-
-afterEach(() => {
-  current?.app.destroy();
-  current?.root.remove();
-  current = null;
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
+useAppHarness();
 
 describe('createApp', () => {
   it('1. starts loading, then shows sorted stations and markers', async () => {
@@ -432,7 +254,7 @@ describe('createApp', () => {
     const h = setup();
     await flush();
     h.map.invalidateSize!.mockClear();
-    rafQueue = [];
+    rafQueue.length = 0;
     (h.root.querySelector('.sheet__handle') as HTMLElement).click();
     expect(h.app.store.getState().sheet).toBe('half');
     expect(h.map.invalidateSize).not.toHaveBeenCalled();
@@ -548,6 +370,7 @@ describe('createApp offline cache', () => {
 
   it('24. null storage works without a cache', async () => {
     const h = setup({ storage: null });
+    chooseArea(h, 'Tenerife'); // without storage every visit is a first visit
     await flush();
     const s = h.app.store.getState();
     expect(s.status).toBe('ready');
@@ -712,7 +535,7 @@ describe('createApp behaviours (mutation hardening)', () => {
       h.doc.dispatchEvent(new Event('visibilitychange'));
 
       // unsubscribed: a sheet change after destroy queues no animation frame and does not render
-      rafQueue = [];
+      rafQueue.length = 0;
       h.map.setStations!.mockClear();
       h.app.store.setState({ sheet: 'full', fuel: 'diesel' });
       expect(rafQueue).toHaveLength(0);
@@ -727,7 +550,7 @@ describe('createApp behaviours (mutation hardening)', () => {
     const h = setup();
     await flush();
     h.map.invalidateSize!.mockClear();
-    rafQueue = [];
+    rafQueue.length = 0;
     (h.root.querySelector('.sheet__handle') as HTMLElement).click();
     expect(rafQueue.length).toBeGreaterThan(0);
     h.app.destroy();
@@ -846,7 +669,7 @@ describe('createApp behaviours (mutation hardening)', () => {
     } finally {
       spy.mockRestore();
     }
-    rafQueue = [];
+    rafQueue.length = 0;
     vi.advanceTimersByTime(30000);
     expect(rafQueue).toHaveLength(0);
   });
@@ -897,10 +720,9 @@ describe('Addendum B: map container and panel-aware inset', () => {
     expect(h.mapContainerState.connectedUnderRoot).toBe(true);
   });
 
-  it('B1. root children stay in the order map, top-bar, controls, sheet', () => {
+  it('B1. root children start in the order map, top-bar, controls, sheet', () => {
     const h = setup();
     const kids = Array.from(h.root.children);
-    expect(kids).toHaveLength(4);
     expect(kids[0]!.classList.contains('map')).toBe(true);
     expect(kids[1]!.classList.contains('top-bar')).toBe(true);
     expect(kids[2]!.classList.contains('controls')).toBe(true);
@@ -1161,6 +983,7 @@ describe('createApp persisted preferences', () => {
     };
     const h = setup({ storage });
     expect(prefsOf(h)).toEqual(defaults);
+    chooseArea(h, 'Tenerife'); // unreadable storage: a first visit
     await flush();
     expect(h.app.store.getState().status).toBe('ready');
   });
@@ -1178,6 +1001,7 @@ describe('createApp persisted preferences', () => {
 
   it('P7. null storage: clicking fuel and sort tab does not throw', async () => {
     const h = setup({ storage: null });
+    chooseArea(h, 'Tenerife'); // without storage every visit is a first visit
     await flush();
     h.geo.success(28.1, -16.7);
     expect(() => {
@@ -1359,6 +1183,7 @@ describe('createApp favorites', () => {
 
   it('F13. null storage: starring and scope switching do not throw', async () => {
     const h = setup({ storage: null });
+    chooseArea(h, 'Tenerife'); // without storage every visit is a first visit
     await flush();
     expect(() => {
       favBtnOf(h, 'ALFA').click();
