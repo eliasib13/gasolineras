@@ -63,8 +63,8 @@ export const S = {
   areaNoMatch: (q: string): string => `Ninguna zona coincide con «${q}».`,
   chooseAreaHelp: 'Elige una provincia o isla para ver sus precios.',
   noFavoritesInArea: (name: string): string => `No tienes favoritas en esta zona (${name}).`,
-  pinGroup: (n: number, cheapest: boolean): string =>
-    `${n} gasolineras agrupadas${cheapest ? ', incluye la más barata' : ''}`,
+  pinGroup: (n: number, price: string, cheapest: boolean): string =>
+    `${n} gasolineras agrupadas, desde ${price} €/L${cheapest ? ', incluye la más barata' : ''}`,
   areaAuto: 'Automática',
   areaAutoHelp: 'Cambia sola según tu ubicación.',
   areaSwitched: (name: string): string => `Estás en ${name}. Zona cambiada.`,

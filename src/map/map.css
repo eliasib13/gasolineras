@@ -65,12 +65,15 @@
   border-radius: 50%;
   font: 700 14px/1 var(--font);
   font-variant-numeric: tabular-nums;
-  color: var(--group-fg);
-  background: var(--group-bg);
   border: 3px solid #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1.5px var(--group-ring), 0 1px 4px rgba(0, 0, 0, 0.4);
   cursor: pointer;
 }
+.pin-group--t1 { color: var(--tier-1-fg); background: var(--tier-1-bg); }
+.pin-group--t2 { color: var(--tier-2-fg); background: var(--tier-2-bg); }
+.pin-group--t3 { color: var(--tier-3-fg); background: var(--tier-3-bg); }
+.pin-group--t4 { color: var(--tier-4-fg); background: var(--tier-4-bg); }
+.pin-group--t5 { color: var(--tier-5-fg); background: var(--tier-5-bg); }
 .pin-group--cheapest::after {
   content: "\20AC";
   position: absolute;
@@ -85,7 +88,7 @@
   font: 800 11px/1 var(--font);
   color: var(--group-coin-fg);
   background: var(--group-coin-bg);
-  box-shadow: 0 0 0 1.5px #fff, 0 1px 3px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1.5px var(--group-coin-fg), 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 @media (max-width: 767px) {
