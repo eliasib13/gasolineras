@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { parseSchedule, openStatus, is24h } from './hours';
+import { CANARY_TZ, MADRID_TZ } from './time';
+import { timeZoneOf } from '../data/areas';
 
 const FULL = [{ start: 0, end: 1440 }];
 const OVERNIGHT = 'L-J: 06:00-00:00; V: 24H; S-D: 06:00-02:00';
@@ -54,29 +56,29 @@ describe('parseSchedule', () => {
 describe('openStatus', () => {
   const H = 'L-D: 06:00-22:00';
   it('open just before closing', () => {
-    expect(openStatus(H, new Date('2026-11-23T21:59:00Z'))).toBe('open');
+    expect(openStatus(H, new Date('2026-11-23T21:59:00Z'), CANARY_TZ)).toBe('open');
   });
   it('closed at end (exclusive)', () => {
-    expect(openStatus(H, new Date('2026-11-23T22:00:00Z'))).toBe('closed');
+    expect(openStatus(H, new Date('2026-11-23T22:00:00Z'), CANARY_TZ)).toBe('closed');
   });
   it('closed just before opening', () => {
-    expect(openStatus(H, new Date('2026-11-23T05:59:00Z'))).toBe('closed');
+    expect(openStatus(H, new Date('2026-11-23T05:59:00Z'), CANARY_TZ)).toBe('closed');
   });
   it('open at opening (inclusive)', () => {
-    expect(openStatus(H, new Date('2026-11-23T06:00:00Z'))).toBe('open');
+    expect(openStatus(H, new Date('2026-11-23T06:00:00Z'), CANARY_TZ)).toBe('open');
   });
   it('overnight interval from previous day', () => {
-    expect(openStatus(OVERNIGHT, new Date('2026-11-30T01:00:00Z'))).toBe('open');
-    expect(openStatus(OVERNIGHT, new Date('2026-11-30T02:00:00Z'))).toBe('closed');
+    expect(openStatus(OVERNIGHT, new Date('2026-11-30T01:00:00Z'), CANARY_TZ)).toBe('open');
+    expect(openStatus(OVERNIGHT, new Date('2026-11-30T02:00:00Z'), CANARY_TZ)).toBe('closed');
   });
   it('closed on unlisted day', () => {
-    expect(openStatus('L-V: 07:00-15:00', new Date('2026-11-28T10:00:00Z'))).toBe('closed');
+    expect(openStatus('L-V: 07:00-15:00', new Date('2026-11-28T10:00:00Z'), CANARY_TZ)).toBe('closed');
   });
   it('unknown for garbage', () => {
-    expect(openStatus('garbage', new Date('2026-11-23T10:00:00Z'))).toBe('unknown');
+    expect(openStatus('garbage', new Date('2026-11-23T10:00:00Z'), CANARY_TZ)).toBe('unknown');
   });
   it('uses Canary time in summer', () => {
-    expect(openStatus(H, new Date('2026-07-15T21:30:00Z'))).toBe('closed');
+    expect(openStatus(H, new Date('2026-07-15T21:30:00Z'), CANARY_TZ)).toBe('closed');
   });
 });
 
@@ -126,20 +128,20 @@ describe('parseSchedule grammar boundaries', () => {
 
   it('keeps start === end as an empty interval without rolling over', () => {
     expect(parseSchedule('L: 08:00-08:00')![0]).toEqual([{ start: 480, end: 480 }]);
-    expect(openStatus('L: 08:00-08:00', new Date('2026-11-23T08:00:00Z'))).toBe('closed');
+    expect(openStatus('L: 08:00-08:00', new Date('2026-11-23T08:00:00Z'), CANARY_TZ)).toBe('closed');
   });
 });
 
 describe('openStatus overnight spill-over', () => {
   const SAT = 'S: 08:00-09:00; S: 23:00-02:00';
   it('is open on Sunday 01:00 and closed at 02:00 when only some Saturday intervals overflow', () => {
-    expect(openStatus(SAT, new Date('2026-11-29T01:00:00Z'))).toBe('open');
-    expect(openStatus(SAT, new Date('2026-11-29T01:59:00Z'))).toBe('open');
-    expect(openStatus(SAT, new Date('2026-11-29T02:00:00Z'))).toBe('closed');
+    expect(openStatus(SAT, new Date('2026-11-29T01:00:00Z'), CANARY_TZ)).toBe('open');
+    expect(openStatus(SAT, new Date('2026-11-29T01:59:00Z'), CANARY_TZ)).toBe('open');
+    expect(openStatus(SAT, new Date('2026-11-29T02:00:00Z'), CANARY_TZ)).toBe('closed');
   });
   it('is open late Saturday and not spilled over from a non-overflowing previous day', () => {
-    expect(openStatus(SAT, new Date('2026-11-28T23:30:00Z'))).toBe('open');
-    expect(openStatus('S: 08:00-09:00', new Date('2026-11-29T00:30:00Z'))).toBe('closed');
+    expect(openStatus(SAT, new Date('2026-11-28T23:30:00Z'), CANARY_TZ)).toBe('open');
+    expect(openStatus('S: 08:00-09:00', new Date('2026-11-29T00:30:00Z'), CANARY_TZ)).toBe('closed');
   });
 });
 
@@ -155,5 +157,18 @@ describe('is24h edge cases', () => {
     expect(is24h('L-S: 24H')).toBe(false);
     expect(is24h('L-D: 06:00-00:00')).toBe(false);
     expect(is24h('L-D: 00:00-12:00')).toBe(false);
+  });
+});
+
+describe('openStatus per time zone', () => {
+  const L_D = 'L-D: 06:00-22:00';
+  const at = new Date('2026-11-23T21:30:00Z');
+  it('is open in tenerife and closed in province 28 (22:30 there)', () => {
+    expect(openStatus(L_D, at, timeZoneOf('tenerife'))).toBe('open');
+    expect(openStatus(L_D, at, timeZoneOf('28'))).toBe('closed');
+  });
+  it('uses the zone passed explicitly', () => {
+    expect(openStatus(L_D, at, CANARY_TZ)).toBe('open');
+    expect(openStatus(L_D, at, MADRID_TZ)).toBe('closed');
   });
 });

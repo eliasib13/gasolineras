@@ -10,7 +10,7 @@ import {
 import { initialState } from './store';
 import { FUELS } from '../fuels';
 import { parseResponse } from '../data/parse';
-import { filterTenerife } from '../data/tenerife';
+import { stationsInArea } from '../data/areas';
 import { formatPriceShort } from '../domain/format';
 import { haversineKm } from '../domain/geo';
 import { makeStation } from '../test/factories';
@@ -26,7 +26,7 @@ function stateWith(over: Partial<AppState> = {}): AppState {
 
 describe('availableFuels', () => {
   it('returns all 9 fuels in FUELS order for the fixture Tenerife stations', () => {
-    const stations = filterTenerife(parseResponse(fixture).stations);
+    const stations = stationsInArea('tenerife', parseResponse(fixture).stations);
     const result = availableFuels(stations, 'g95');
     expect(result.map((f) => f.id)).toEqual(FUELS.map((f) => f.id));
     expect(result).toHaveLength(9);
@@ -176,6 +176,26 @@ describe('selectedStation', () => {
   });
   it('returns null when selectedId is null', () => {
     expect(selectedStation(stateWith({ stations, selectedId: null }))).toBeNull();
+  });
+});
+
+describe('listItems open state follows the area time zone', () => {
+  const stations = [makeStation({ id: 'a', hours: 'L-D: 06:00-22:00', prices: { g95: 1.4 } })];
+  const at = new Date('2026-11-23T21:30:00Z');
+
+  it('is open in tenerife', () => {
+    const items = listItems(stateWith({ stations, fuel: 'g95', area: 'tenerife', now: at }));
+    expect(items[0]!.openState).toBe('open');
+  });
+
+  it('is closed in province 28 (22:30 there)', () => {
+    const items = listItems(stateWith({ stations, fuel: 'g95', area: '28', now: at }));
+    expect(items[0]!.openState).toBe('closed');
+  });
+
+  it('uses Madrid time when the area is null', () => {
+    const items = listItems(stateWith({ stations, fuel: 'g95', area: null, now: at }));
+    expect(items[0]!.openState).toBe('closed');
   });
 });
 
