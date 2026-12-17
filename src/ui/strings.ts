@@ -5,6 +5,7 @@ const ERROR_TEXTS: Record<FetchErrorKind, string> = {
   http: 'El servicio de precios devolvió un error.',
   network: 'No se pudo conectar con el servicio de precios.',
   invalid: 'El servicio de precios envió datos inesperados.',
+  empty: 'El servicio de precios no tiene datos en este momento. Inténtalo más tarde.',
   offline: 'Sin conexión.',
 };
 

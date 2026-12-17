@@ -65,14 +65,19 @@ export async function fetchStations(area: AreaId, opts: FetchOptions = {}): Prom
     }
     if (!res.ok) throw new FetchError('http', `HTTP ${res.status}`, res.status);
 
+    let json: unknown;
     let parsed: ReturnType<typeof parseResponse>;
     try {
-      const json: unknown = await res.json();
+      json = await res.json();
       parsed = parseResponse(json);
     } catch (e) {
       if (timedOut) throw new FetchError('timeout', 'timeout');
       if (external?.aborted) throw new FetchError('network', 'aborted');
       throw new FetchError('invalid', e instanceof Error ? e.message : 'invalid response');
+    }
+    // In an outage the service answers OK with an empty list.
+    if ((json as { ListaEESSPrecio: unknown[] }).ListaEESSPrecio.length === 0) {
+      throw new FetchError('empty', 'empty station list');
     }
     const stations = stationsInArea(area, parsed.stations);
     if (stations.length === 0) throw new FetchError('invalid', `no stations for area ${area}`);
