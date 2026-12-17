@@ -1,5 +1,5 @@
 import type { OpenState } from '../types';
-import { CANARY_TZ, zonedParts } from './time';
+import { zonedParts } from './time';
 
 export interface DayInterval {
   start: number;
@@ -56,7 +56,7 @@ export function parseSchedule(horario: string): WeekSchedule | null {
   return week;
 }
 
-export function openStatus(horario: string, now: Date, timeZone: string = CANARY_TZ): OpenState {
+export function openStatus(horario: string, now: Date, timeZone: string): OpenState {
   const sched = parseSchedule(horario);
   if (!sched) return 'unknown';
   const p = zonedParts(now, timeZone);
