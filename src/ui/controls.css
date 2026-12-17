@@ -54,6 +54,7 @@
 .area-btn__pin { flex: none; }
 .area-btn__label {
   min-width: 0;
+  line-height: 1.4; /* overflow: hidden would cut the descenders at 1 */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
