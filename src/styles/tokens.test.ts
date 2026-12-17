@@ -191,4 +191,43 @@ describe('pin group tokens', () => {
     expect(shadow).toMatch(/0 0 0 1\.5px var\(--group-coin-fg\)/);
     expect(shadow).not.toMatch(/#fff/i);
   });
+
+  describe('lowest price inside the group', () => {
+    const px = (v: string | undefined): number => Number.parseFloat(v ?? 'NaN');
+    const sizeOf = (body: string): number => px(/font\s*:\s*[\w\s]*?(\d+(?:\.\d+)?)px/.exec(body)?.[1] ?? decl(body, 'font-size'));
+
+    it('.pin-group__price is at least 11px and smaller than the number and the price pin', () => {
+      const price = sizeOf(ruleBody(mapCss, '.pin-group__price'));
+      expect(price).toBeGreaterThanOrEqual(11);
+      expect(price).toBeLessThan(sizeOf(ruleBody(mapCss, '.pin-group__count')));
+      expect(sizeOf(ruleBody(mapCss, '.pin-group__count'))).toBeGreaterThanOrEqual(14);
+      expect(price).toBeLessThan(sizeOf(ruleBody(mapCss, '.price-pin')));
+      expect(sizeOf(ruleBody(mapCss, '.price-pin'))).toBe(14);
+    });
+
+    it('.pin-group__price sets no colour and no opacity, so the tier contrast covers it', () => {
+      const body = ruleBody(mapCss, '.pin-group__price');
+      expect(body).not.toBe('');
+      expect(decl(body, 'color')).toBeUndefined();
+      expect(decl(body, 'opacity')).toBeUndefined();
+    });
+
+    it('.pin-group__price uses tabular numbers', () => {
+      expect(decl(ruleBody(mapCss, '.pin-group__price'), 'font-variant-numeric')).toBe('tabular-nums');
+    });
+
+    it('.pin-group stacks number and price in a column', () => {
+      expect(decl(ruleBody(mapCss, '.pin-group'), 'flex-direction')).toBe('column');
+    });
+
+    it('the badge sits at -10px from the top and the right', () => {
+      const body = ruleBody(mapCss, '.pin-group--cheapest::after');
+      expect(decl(body, 'top')).toBe('-10px');
+      expect(decl(body, 'right')).toBe('-10px');
+    });
+
+    it.each(tiers)('the small price on a tier %i group is at least 4.5:1', (n) => {
+      expect(contrast(token(`--tier-${n}-fg`)!, token(`--tier-${n}-bg`)!)).toBeGreaterThanOrEqual(4.5);
+    });
+  });
 });

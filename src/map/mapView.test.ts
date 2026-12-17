@@ -10,7 +10,8 @@ import { SPAIN_BOUNDS } from '../data/areas';
 //   fitArea(bounds: Bounds): void           (replaces fitTenerife)
 //   createMapView(container, { bounds?: Bounds, ... })   first view; default SPAIN_BOUNDS
 //   setStations(markers, grouped = false)   grouped: all but the selected pin go to a pin group
-// A group's icon element has class `pin-group` (+ `pin-group--cheapest`) and its count as text.
+// A group's icon element has class `pin-group` (+ `pin-group--cheapest`); its count is the text of a child
+// `.pin-group__count` and its lowest price (formatPriceShort) the text of a child `.pin-group__price` with aria-hidden="true".
 // Markers carry `tier`, `price` (number from MarkerViewModel.price) and `cheapest` in their options; a group
 // takes class `pin-group--tN` of its lowest-priced child and aria-label S.pinGroup(n, formatPrice(lowest), cheapest).
 // Markers carry `cheapest` in their options. Enter (keydown/keypress) on a pin calls the click callback once.
@@ -486,6 +487,8 @@ describe('pins: grouping flag', () => {
   const NEAR = ['1', '2', '3', '4', '5'];
   const FAR = vm('50'); // about 0.4 degrees north of the others
   const groups = () => Array.from(div.querySelectorAll('.pin-group'));
+  const countOf = (g: Element) => g.querySelector('.pin-group__count')?.textContent;
+  const priceOf = (g: Element) => g.querySelector('.pin-group__price')?.textContent;
   const icons = () => div.querySelectorAll('.leaflet-marker-pane .leaflet-marker-icon');
   const pins = () => div.querySelectorAll('.leaflet-marker-pane .price-pin');
   const near = (over: Record<string, Partial<MarkerViewModel>> = {}) => NEAR.map((id) => vm(id, over[id] ?? {}));
@@ -550,7 +553,7 @@ describe('pins: grouping flag', () => {
     it('forms a group with the right number and leaves a far pin alone', () => {
       const v = open();
       v.setStations([...near(), FAR], true);
-      expect(groups().map((g) => g.textContent)).toEqual(['5']);
+      expect(groups().map(countOf)).toEqual(['5']);
       expect(pins().length).toBe(1);
       expect(pins()[0]!.textContent).toBe('1,550');
     });
@@ -568,7 +571,7 @@ describe('pins: grouping flag', () => {
     it('keeps the selected pin outside the group, visible and on top, at every zoom', () => {
       const v = open();
       v.setStations(near({ '3': { selected: true } }), true);
-      expect(groups().map((g) => g.textContent)).toEqual(['4']);
+      expect(groups().map(countOf)).toEqual(['4']);
       const sel = () => div.querySelectorAll('.price-pin--selected');
       expect(sel().length).toBe(1);
       expect(sel()[0]!.closest('.pin-group')).toBeNull();
@@ -583,7 +586,7 @@ describe('pins: grouping flag', () => {
         // At high zoom leaflet.markercluster removes pins far off screen
         // (removeOutsideVisibleBounds), so only the selected pin is left in the DOM.
         // The total is therefore only meaningful at the lower zooms.
-        const total = groups().reduce((n, g) => n + Number(g.textContent), 0) + pins().length;
+        const total = groups().reduce((n, g) => n + Number(countOf(g)), 0) + pins().length;
         if (zoom <= 14) expect(total).toBe(5);
       }
     });
@@ -592,11 +595,11 @@ describe('pins: grouping flag', () => {
       const v = open();
       v.setStations(near({ '3': { selected: true } }), true);
       v.setStations(near({ '2': { selected: true } }), true);
-      expect(groups().map((g) => g.textContent)).toEqual(['4']);
+      expect(groups().map(countOf)).toEqual(['4']);
       expect(Array.from(div.querySelectorAll('.price-pin--selected')).map((e) => e.textContent)).toEqual(['1,52']);
       expect(pins().length).toBe(1);
       v.setStations(near(), true);
-      expect(groups().map((g) => g.textContent)).toEqual(['5']);
+      expect(groups().map(countOf)).toEqual(['5']);
       expect(pins().length).toBe(0);
       expect(div.querySelectorAll('.price-pin--selected').length).toBe(0);
     });
@@ -608,7 +611,7 @@ describe('pins: grouping flag', () => {
       const center = v.getCenter();
       const zoom = v.getZoom();
       v.setStations([vm('1'), vm('3'), vm('4')], true);
-      expect(groups().map((g) => g.textContent)).toEqual(['3']);
+      expect(groups().map(countOf)).toEqual(['3']);
       expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(false);
       v.setStations([], true);
       expect(icons().length).toBe(0);
@@ -626,7 +629,7 @@ describe('pins: grouping flag', () => {
       expect(pins().length).toBe(6);
       expect(icons().length).toBe(6);
       v.setStations(list, true);
-      expect(groups().map((g) => g.textContent)).toEqual(['5']);
+      expect(groups().map(countOf)).toEqual(['5']);
       expect(icons().length).toBe(2);
       v.setStations(list, false);
       expect(icons().length).toBe(6);
@@ -680,13 +683,13 @@ describe('pins: grouping flag', () => {
         const v = open();
         v.setStations(mixed(), true);
         v.setStations(mixed({ '1': { tier: 't1', price: 1.431, cheapest: true, selected: true } }), true);
-        expect(groups().map((g) => g.textContent)).toEqual(['4']);
+        expect(groups().map(countOf)).toEqual(['4']);
         expect(tierOf(groups()[0]!)).toEqual(['t2']);
         expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(false);
         expect(groups()[0]!.getAttribute('aria-label')).toBe('4 gasolineras agrupadas, desde 1,520 €/L');
         expect(div.querySelectorAll('.price-pin--selected.price-pin--t1').length).toBe(1);
         v.setStations(mixed(), true);
-        expect(groups().map((g) => g.textContent)).toEqual(['5']);
+        expect(groups().map(countOf)).toEqual(['5']);
         expect(tierOf(groups()[0]!)).toEqual(['t1']);
         expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(true);
         expect(groups()[0]!.getAttribute('aria-label')).toBe('5 gasolineras agrupadas, desde 1,431 €/L, incluye la más barata');
@@ -706,10 +709,76 @@ describe('pins: grouping flag', () => {
         expect(tierOf(groups()[0]!)).toEqual(['t2']);
         expect(groups()[0]!.getAttribute('aria-label')).toBe('5 gasolineras agrupadas, desde 1,520 €/L, incluye la más barata');
         v.setStations(mixed().slice(3), true);
-        expect(groups().map((g) => g.textContent)).toEqual(['2']);
+        expect(groups().map(countOf)).toEqual(['2']);
         expect(tierOf(groups()[0]!)).toEqual(['t4']);
         expect(groups()[0]!.getAttribute('aria-label')).toBe('2 gasolineras agrupadas, desde 1,540 €/L');
         expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(false);
+      });
+    });
+
+    describe('lowest price inside the group', () => {
+      const shown = (g: Element) => /desde ([\d,]+) €\/L/.exec(g.getAttribute('aria-label') ?? '')?.[1];
+
+      it('shows the count and the lowest price, hidden from screen readers, equal to the label price', () => {
+        const v = open();
+        v.setStations([...near(), FAR], true);
+        const g = groups()[0]!;
+        expect(g.querySelectorAll('.pin-group__count')).toHaveLength(1);
+        expect(g.querySelectorAll('.pin-group__price')).toHaveLength(1);
+        expect(countOf(g)).toBe('5');
+        expect(priceOf(g)).toBe('1,510');
+        expect(g.querySelector('.pin-group__price')!.getAttribute('aria-hidden')).toBe('true');
+        expect(g.querySelector('.pin-group__count')!.hasAttribute('aria-hidden')).toBe(false);
+        expect(shown(g)).toBe(priceOf(g));
+      });
+
+      it('selecting the cheapest pin changes the price to the next one and one station fewer; clearing restores both', () => {
+        const v = open();
+        const mix = (sel: boolean) => near({ '1': { price: 1.431, cheapest: true, selected: sel }, '2': { price: 1.52 } });
+        v.setStations(mix(false), true);
+        expect(priceOf(groups()[0]!)).toBe('1,431');
+        expect(countOf(groups()[0]!)).toBe('5');
+        v.setStations(mix(true), true);
+        expect(priceOf(groups()[0]!)).toBe('1,520');
+        expect(countOf(groups()[0]!)).toBe('4');
+        expect(shown(groups()[0]!)).toBe('1,520');
+        v.setStations(mix(false), true);
+        expect(priceOf(groups()[0]!)).toBe('1,431');
+        expect(countOf(groups()[0]!)).toBe('5');
+      });
+
+      it('new prices or fewer pins update the visible price', () => {
+        const v = open();
+        v.setStations(near(), true);
+        expect(priceOf(groups()[0]!)).toBe('1,510');
+        v.setStations(near({ '3': { price: 1.299 } }), true);
+        expect(priceOf(groups()[0]!)).toBe('1,299');
+        v.setStations([vm('4'), vm('5')], true);
+        expect(countOf(groups()[0]!)).toBe('2');
+        expect(priceOf(groups()[0]!)).toBe('1,540');
+        expect(shown(groups()[0]!)).toBe('1,540');
+      });
+
+      it('two separate groups at the lowest price both have the badge and show the same price', () => {
+        const v = open();
+        const north = (id: string) => vm(id, { lat: 29.0 + Number(id) * 0.001, price: 1.4, cheapest: true, tier: 't1' });
+        v.setStations([vm('1', { cheapest: true, price: 1.4, tier: 't1' }), vm('2'), north('6'), north('7')], true);
+        const gs = groups();
+        expect(gs).toHaveLength(2);
+        expect(gs.every((g) => g.classList.contains('pin-group--cheapest'))).toBe(true);
+        expect(gs.map(priceOf)).toEqual(['1,400', '1,400']);
+        expect(gs.map(shown)).toEqual(['1,400', '1,400']);
+      });
+
+      it('single pins and the not-grouped mode have no price element', () => {
+        const v = open();
+        v.setStations([...near(), FAR], true);
+        expect(pins()).toHaveLength(1);
+        expect(pins()[0]!.querySelector('.pin-group__price')).toBeNull();
+        expect(pins()[0]!.querySelector('.pin-group__count')).toBeNull();
+        v.setStations([...near(), FAR], false);
+        expect(div.querySelectorAll('.pin-group__price')).toHaveLength(0);
+        expect(div.querySelectorAll('.pin-group__count')).toHaveLength(0);
       });
     });
 

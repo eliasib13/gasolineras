@@ -5,7 +5,8 @@
 // Marker options read by the group: `tier` ('t1'..'t5'), `price` (number, EUR/L) and `cheapest` (boolean).
 // Group icon: divIcon whose element has class `pin-group`, exactly one `pin-group--tN` (the tier of the child with the
 // lowest `price`, found among all descendants of nested groups), plus `pin-group--cheapest` when a marker with
-// options.cheapest === true is inside, and the count as text.
+// options.cheapest === true is inside. Its content is `<span class="pin-group__count">N</span>` followed by
+// `<span class="pin-group__price" aria-hidden="true">1,300</span>` (formatPriceShort of the lowest price).
 // Accessible name is the icon's aria-label: S.pinGroup(n, formatPrice(lowest price), cheapest), e.g.
 // "3 gasolineras agrupadas, desde 1,300 €/L" and ", incluye la más barata" appended with the cheapest inside.
 /// <reference types="leaflet.markercluster" />
@@ -91,6 +92,8 @@ const TIER_CLASSES = ['t1', 't2', 't3', 't4', 't5'].map((t) => `pin-group--${t}`
 const tierClasses = (el: Element): string[] => TIER_CLASSES.filter((c) => el.classList.contains(c));
 
 const groups = (): HTMLElement[] => Array.from(div.querySelectorAll<HTMLElement>('.pin-group'));
+const countOf = (g: Element): string | undefined => g.querySelector('.pin-group__count')?.textContent ?? undefined;
+const priceOf = (g: Element): string | undefined => g.querySelector('.pin-group__price')?.textContent ?? undefined;
 const singles = (): HTMLElement[] => Array.from(div.querySelectorAll<HTMLElement>('.test-pin'));
 
 describe('grouping by distance', () => {
@@ -98,7 +101,7 @@ describe('grouping by distance', () => {
     setup();
     group.addLayers([pinAt(0), pinAt(60)]);
     expect(groups()).toHaveLength(1);
-    expect(groups()[0]!.textContent).toContain('2');
+    expect(countOf(groups()[0]!)).toBe('2');
     expect(singles()).toHaveLength(0);
   });
 
@@ -128,7 +131,7 @@ describe('pins that never separate', () => {
     setup(19);
     group.addLayers(identical());
     expect(groups()).toHaveLength(1);
-    expect(groups()[0]!.textContent).toContain('2');
+    expect(countOf(groups()[0]!)).toBe('2');
   });
 
   it('spreads on click and closes on a second click', () => {
@@ -346,7 +349,7 @@ describe('group colour', () => {
     expect(groups().map((g) => tierClasses(g)[0]).sort()).toEqual(['pin-group--t2', 'pin-group--t4']);
     map.setZoom(9, { animate: false });
     expect(groups()).toHaveLength(1);
-    expect(groups()[0]!.textContent).toContain('4');
+    expect(countOf(groups()[0]!)).toBe('4');
     expect(tierClasses(groups()[0]!)).toEqual(['pin-group--t2']);
     expect(groups()[0]!.getAttribute('aria-label')).toBe('4 gasolineras agrupadas, desde 1,400 €/L');
   });
@@ -365,6 +368,95 @@ describe('group colour', () => {
     group.addLayers([pinAt(0, { tier: 't4', price: 1.6 }), pinAt(20, { tier: 't5', price: 1.7 })]);
     expect(tierClasses(groups()[0]!)).toEqual(['pin-group--t4']);
     expect(groups()[0]!.getAttribute('aria-label')).toBe('2 gasolineras agrupadas, desde 1,600 €/L');
+  });
+});
+
+describe('lowest price inside the group', () => {
+  const labelPrice = (g: Element): string | undefined => /desde ([\d,]+) €\/L/.exec(g.getAttribute('aria-label') ?? '')?.[1];
+
+  it('shows the count and then the lowest price, as two spans', () => {
+    setup();
+    group.addLayers([pinAt(0, { price: 1.5 }), pinAt(20, { price: 1.3 }), pinAt(40, { price: 1.7 })]);
+    const g = groups()[0]!;
+    expect(g.querySelectorAll('.pin-group__count')).toHaveLength(1);
+    expect(g.querySelectorAll('.pin-group__price')).toHaveLength(1);
+    expect(countOf(g)).toBe('3');
+    expect(priceOf(g)).toBe('1,300');
+    const count = g.querySelector('.pin-group__count')!;
+    expect(count.nextElementSibling).toBe(g.querySelector('.pin-group__price'));
+    expect(g.textContent).toBe('31,300');
+  });
+
+  it('hides the price from screen readers and not the number', () => {
+    setup();
+    group.addLayers([pinAt(0, { price: 1.5 }), pinAt(20, { price: 1.3 })]);
+    const g = groups()[0]!;
+    expect(g.querySelector('.pin-group__price')!.getAttribute('aria-hidden')).toBe('true');
+    expect(g.querySelector('.pin-group__count')!.hasAttribute('aria-hidden')).toBe(false);
+  });
+
+  it.each(['t1', 't2', 't3', 't4', 't5'])('equals the price in the label, tier %s, with and without the badge', (tier) => {
+    for (const cheapest of [false, true]) {
+      setup();
+      group.addLayers([pinAt(0, { tier: 't5', price: 1.9 }), pinAt(20, { tier, price: 1.376, cheapest })]);
+      const g = groups()[0]!;
+      expect(priceOf(g)).toBe('1,376');
+      expect(labelPrice(g)).toBe(priceOf(g));
+      const label = g.getAttribute('aria-label')!;
+      expect(label.split('1,376')).toHaveLength(2);
+      expect(label).toBe(`2 gasolineras agrupadas, desde 1,376 €/L${cheapest ? ', incluye la más barata' : ''}`);
+      map.remove();
+      div.innerHTML = '';
+    }
+  });
+
+  it('shows 1,400 for a lowest price of 1.4', () => {
+    setup();
+    group.addLayers([pinAt(0, { price: 1.4 }), pinAt(20, { price: 1.6 })]);
+    expect(priceOf(groups()[0]!)).toBe('1,400');
+  });
+
+  it('a group made of smaller groups shows the lowest price of all of them', () => {
+    setup(10);
+    group.addLayers([
+      pinAt(0, { price: 1.8 }), pinAt(20, { price: 1.6 }),
+      pinAt(120, { price: 1.4 }), pinAt(140, { price: 1.5 }),
+    ]);
+    expect(groups().map(priceOf).sort()).toEqual(['1,400', '1,600']);
+    map.setZoom(9, { animate: false });
+    expect(groups()).toHaveLength(1);
+    expect(countOf(groups()[0]!)).toBe('4');
+    expect(priceOf(groups()[0]!)).toBe('1,400');
+    expect(labelPrice(groups()[0]!)).toBe('1,400');
+  });
+
+  it('shows 120 and its price for 120 pins', () => {
+    setup(10);
+    group.addLayers(Array.from({ length: 120 }, (_, i) => pinAt(i % 30, { price: 1.5 + i / 1000 })));
+    expect(groups()).toHaveLength(1);
+    expect(countOf(groups()[0]!)).toBe('120');
+    expect(priceOf(groups()[0]!)).toBe('1,500');
+  });
+
+  it('updates number and price when the pins are replaced', () => {
+    setup();
+    group.addLayers([pinAt(0, { price: 1.3 }), pinAt(20, { price: 1.4 })]);
+    expect(priceOf(groups()[0]!)).toBe('1,300');
+    group.clearLayers();
+    group.addLayers([pinAt(0, { price: 1.6 }), pinAt(20, { price: 1.7 }), pinAt(40, { price: 1.8 })]);
+    expect(countOf(groups()[0]!)).toBe('3');
+    expect(priceOf(groups()[0]!)).toBe('1,600');
+  });
+
+  it('several groups carry the badge when stations tie at the lowest price', () => {
+    setup(10);
+    group.addLayers([
+      pinAt(0, { tier: 't1', price: 1.31, cheapest: true }), pinAt(20, { tier: 't1', price: 1.32 }),
+      pinAt(120, { tier: 't1', price: 1.31, cheapest: true }), pinAt(140, { tier: 't1', price: 1.34 }),
+    ]);
+    expect(groups()).toHaveLength(2);
+    expect(groups().every((g) => g.classList.contains('pin-group--cheapest'))).toBe(true);
+    expect(groups().map(priceOf)).toEqual(['1,310', '1,310']);
   });
 });
 
