@@ -211,6 +211,12 @@ describe('S error texts', () => {
     expect(S.errorText('empty')).toBe('El servicio de precios no tiene datos en este momento. Inténtalo más tarde.');
     expect(S.errorText('offline')).toBe('Sin conexión.');
   });
+
+  it('leaves out the advice to try later when saved prices are shown', () => {
+    expect(S.staleData(S.errorText('empty'), '22:36')).toBe(
+      'El servicio de precios no tiene datos en este momento. Mostrando precios guardados (22:36).',
+    );
+  });
 });
 
 describe('createControls structure and pill visibility (mutation)', () => {

@@ -1,11 +1,13 @@
 import type { FetchErrorKind } from '../types';
 
+const TRY_LATER = ' Inténtalo más tarde.';
+
 const ERROR_TEXTS: Record<FetchErrorKind, string> = {
   timeout: 'El servicio de precios tardó demasiado en responder.',
   http: 'El servicio de precios devolvió un error.',
   network: 'No se pudo conectar con el servicio de precios.',
   invalid: 'El servicio de precios envió datos inesperados.',
-  empty: 'El servicio de precios no tiene datos en este momento. Inténtalo más tarde.',
+  empty: `El servicio de precios no tiene datos en este momento.${TRY_LATER}`,
   offline: 'Sin conexión.',
 };
 
@@ -20,7 +22,9 @@ export const S = {
   updated: (when: string, rel: string): string => `Precios: ${when} · comprobado ${rel}`,
   offlineWithData: (when: string): string => `Sin conexión. Mostrando precios guardados (${when}).`,
   offlineNoData: 'Sin conexión. Conéctate para cargar los precios en directo.',
-  staleData: (errText: string, when: string): string => `${errText} Mostrando precios guardados (${when}).`,
+  // With saved prices on screen the advice only makes the banner cover more of the map.
+  staleData: (errText: string, when: string): string =>
+    `${errText.replace(TRY_LATER, '')} Mostrando precios guardados (${when}).`,
   cachedLoading: (when: string): string => `Precios guardados (${when}). Actualizando…`,
   cachedData: (when: string): string => `Precios guardados (${when}). Puede que no estén actualizados.`,
   locationDenied: 'Ubicación desactivada: ordenadas por precio.',
