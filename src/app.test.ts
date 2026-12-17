@@ -42,12 +42,14 @@ describe('createApp', () => {
     const state = h.root.querySelector('.list-state')!;
     expect(state.textContent).toContain(S.loadFailed);
     expect(state.textContent).toContain(S.errorText('network'));
+    expect(banner(h).textContent).toContain(S.errorText('network'));
     fail = false;
     const calls = h.fetchStations.mock.calls.length;
     btn(h, S.retry).click();
     await flush();
     expect(h.fetchStations.mock.calls.length).toBe(calls + 1);
     expect(h.app.store.getState().status).toBe('ready');
+    expect(banner(h).hidden).toBe(true);
     expect(rows(h)).toHaveLength(2);
   });
 
