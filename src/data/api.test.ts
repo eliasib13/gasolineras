@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
-import { fetchStations, FetchError, MITECO_URL } from './api';
+import { fetchStations, FetchError, stationsUrl } from './api';
+import { islandOf } from './islands';
 import { makeRaw } from '../test/factories';
 import fixture from '../test/fixtures/province-38.json';
+import { parseResponse } from './parse';
 
 const NOW = new Date('2026-11-23T23:00:00Z');
 
@@ -39,34 +41,34 @@ describe('fetchStations', () => {
 
   it('returns the 212 Tenerife stations from the fixture on success', async () => {
     fetchImpl.mockResolvedValue(okResponse());
-    const result = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true });
+    const result = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true });
     expect(result.stations).toHaveLength(212);
   });
 
   it('sets sourceDate to the fixture Fecha read as Peninsular time (22:36:13Z)', async () => {
     fetchImpl.mockResolvedValue(okResponse());
-    const result = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true });
+    const result = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true });
     expect(result.sourceDate).toEqual(new Date('2026-11-23T22:36:13Z'));
   });
 
   it('sets fetchedAt to the injected now() value', async () => {
     fetchImpl.mockResolvedValue(okResponse());
-    const result = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true });
+    const result = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true });
     expect(result.fetchedAt).toEqual(NOW);
   });
 
-  it('calls fetch once with MITECO_URL, cache no-store and an AbortSignal', async () => {
+  it("calls fetch once with stationsUrl('tenerife'), cache no-store and an AbortSignal", async () => {
     fetchImpl.mockResolvedValue(okResponse());
-    await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true });
+    await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(MITECO_URL);
+    expect(url).toBe(stationsUrl('tenerife'));
     expect(init.cache).toBe('no-store');
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it('rejects with kind offline and does not call fetch when offline before the request', async () => {
-    const err = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => false }).catch((e: unknown) => e);
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => false }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(FetchError);
     expect((err as FetchError).kind).toBe('offline');
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -74,7 +76,7 @@ describe('fetchStations', () => {
 
   it('rejects with kind http and status 503 on a non-2xx response', async () => {
     fetchImpl.mockResolvedValue(new Response('x', { status: 503 }));
-    const err = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(FetchError);
     expect((err as FetchError).kind).toBe('http');
     expect((err as FetchError).status).toBe(503);
@@ -82,25 +84,25 @@ describe('fetchStations', () => {
 
   it('rejects with kind invalid when the body is not JSON', async () => {
     fetchImpl.mockResolvedValue(new Response('not json', { status: 200 }));
-    const err = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
     expect((err as FetchError).kind).toBe('invalid');
   });
 
   it('rejects with kind invalid when ResultadoConsulta is ERROR', async () => {
     fetchImpl.mockResolvedValue(okResponse({ ResultadoConsulta: 'ERROR' }));
-    const err = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
     expect((err as FetchError).kind).toBe('invalid');
   });
 
   it('rejects with kind invalid when a valid shape has zero Tenerife stations', async () => {
     fetchImpl.mockResolvedValue(okResponse(laGomeraBody()));
-    const err = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
     expect((err as FetchError).kind).toBe('invalid');
   });
 
   it('rejects with kind network when fetch rejects with TypeError and still online', async () => {
     fetchImpl.mockRejectedValue(new TypeError('Failed to fetch'));
-    const err = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(FetchError);
     expect((err as FetchError).kind).toBe('network');
   });
@@ -108,7 +110,7 @@ describe('fetchStations', () => {
   it('rejects with kind offline when fetch rejects and isOnline turns false after the rejection', async () => {
     fetchImpl.mockRejectedValue(new TypeError('Failed to fetch'));
     const isOnline = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
-    const err = await fetchStations({ fetchImpl, now: () => NOW, isOnline }).catch((e: unknown) => e);
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline }).catch((e: unknown) => e);
     expect((err as FetchError).kind).toBe('offline');
   });
 
@@ -119,7 +121,7 @@ describe('fetchStations', () => {
           init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
         }),
     );
-    const promise = fetchStations({ fetchImpl, timeoutMs: 1000, now: () => NOW, isOnline: () => true });
+    const promise = fetchStations('tenerife', { fetchImpl, timeoutMs: 1000, now: () => NOW, isOnline: () => true });
     const assertion = expect(promise).rejects.toMatchObject({ kind: 'timeout' });
     await vi.advanceTimersByTimeAsync(1000);
     await assertion;
@@ -133,7 +135,7 @@ describe('fetchStations', () => {
         }),
     );
     const controller = new AbortController();
-    const promise = fetchStations({
+    const promise = fetchStations('tenerife', {
       fetchImpl,
       now: () => NOW,
       isOnline: () => true,
@@ -146,26 +148,94 @@ describe('fetchStations', () => {
 
   it('clears the timeout timer after a successful request', async () => {
     fetchImpl.mockResolvedValue(okResponse());
-    await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true });
+    await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true });
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('produces errors that are both FetchError and Error instances', async () => {
     fetchImpl.mockRejectedValue(new TypeError('Failed to fetch'));
-    const err = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
     expect(err instanceof FetchError).toBe(true);
     expect(err instanceof Error).toBe(true);
   });
 
-  it('sends Accept application/json and the exact MITECO URL', async () => {
+  it('sends Accept application/json and the exact MITECO URL for tenerife', async () => {
     fetchImpl.mockResolvedValue(okResponse());
-    await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true });
+    await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true });
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(
       'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/38',
     );
-    expect(MITECO_URL).toBe(url);
+    expect(stationsUrl('tenerife')).toBe(url);
     expect((init.headers as Record<string, string>).Accept).toBe('application/json');
+  });
+
+  describe('area', () => {
+    const urlFor = async (area: Parameters<typeof fetchStations>[0]): Promise<string> => {
+      fetchImpl.mockImplementation(async () => okResponse());
+      await fetchStations(area, { fetchImpl, now: () => NOW, isOnline: () => true }).catch(() => {});
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      return fetchImpl.mock.calls[0]![0] as string;
+    };
+    const base =
+      'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/';
+
+    it("requests province 28 for '28'", async () => {
+      expect(await urlFor('28')).toBe(base + '28');
+    });
+
+    it("requests province 38 for 'tenerife'", async () => {
+      expect(await urlFor('tenerife')).toBe(base + '38');
+    });
+
+    it("requests province 38 for 'la-palma'", async () => {
+      expect(await urlFor('la-palma')).toBe(base + '38');
+    });
+
+    it("requests province 07 for 'mallorca'", async () => {
+      expect(await urlFor('mallorca')).toBe(base + '07');
+    });
+
+    it("returns only La Gomera stations for 'la-gomera' on the fixture", async () => {
+      fetchImpl.mockResolvedValue(okResponse());
+      const result = await fetchStations('la-gomera', { fetchImpl, now: () => NOW, isOnline: () => true });
+      const expected = parseResponse(fixture).stations.filter((s) => islandOf(s) === 'la-gomera');
+      expect(expected.length).toBeGreaterThan(0);
+      expect(result.stations).toHaveLength(expected.length);
+      expect(result.stations.every((s) => islandOf(s) === 'la-gomera')).toBe(true);
+    });
+
+    it("returns the whole province unchanged for a province id ('28')", async () => {
+      fetchImpl.mockResolvedValue(okResponse(laGomeraBody()));
+      const result = await fetchStations('28', { fetchImpl, now: () => NOW, isOnline: () => true });
+      expect(result.stations).toHaveLength(parseResponse(laGomeraBody()).stations.length);
+      expect(result.stations).toHaveLength(3);
+    });
+
+    it("rejects with kind invalid when the area has no stations ('el-hierro' on La Gomera rows)", async () => {
+      fetchImpl.mockResolvedValue(okResponse(laGomeraBody()));
+      const err = await fetchStations('el-hierro', { fetchImpl, now: () => NOW, isOnline: () => true }).catch(
+        (e: unknown) => e,
+      );
+      expect((err as FetchError).kind).toBe('invalid');
+    });
+  });
+
+  it('default timeout is 30 s: pending at 29,999 ms, timeout at 30,000 ms', async () => {
+    fetchImpl.mockImplementation(
+      (_u: string | Request | URL, init?: RequestInit) =>
+        new Promise((_r, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        }),
+    );
+    const promise = fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true });
+    let settled = false;
+    promise.catch(() => {}).finally(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(settled).toBe(false);
+    const assertion = expect(promise).rejects.toMatchObject({ kind: 'timeout' });
+    await vi.advanceTimersByTimeAsync(1);
+    await assertion;
   });
 
   describe('default isOnline', () => {
@@ -175,7 +245,7 @@ describe('fetchStations', () => {
 
     it('rejects offline without calling fetch when navigator.onLine is false', async () => {
       vi.stubGlobal('navigator', { onLine: false });
-      const err = await fetchStations({ fetchImpl, now: () => NOW }).catch((e: unknown) => e);
+      const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW }).catch((e: unknown) => e);
       expect((err as FetchError).kind).toBe('offline');
       expect((err as FetchError).message).toBe('offline');
       expect(fetchImpl).not.toHaveBeenCalled();
@@ -184,14 +254,14 @@ describe('fetchStations', () => {
     it('proceeds when navigator.onLine is true', async () => {
       vi.stubGlobal('navigator', { onLine: true });
       fetchImpl.mockResolvedValue(okResponse());
-      const result = await fetchStations({ fetchImpl, now: () => NOW });
+      const result = await fetchStations('tenerife', { fetchImpl, now: () => NOW });
       expect(result.stations).toHaveLength(212);
     });
 
     it('proceeds when navigator is undefined', async () => {
       vi.stubGlobal('navigator', undefined);
       fetchImpl.mockResolvedValue(okResponse());
-      const result = await fetchStations({ fetchImpl, now: () => NOW });
+      const result = await fetchStations('tenerife', { fetchImpl, now: () => NOW });
       expect(result.stations).toHaveLength(212);
     });
   });
@@ -203,7 +273,7 @@ describe('fetchStations', () => {
     });
     const ac = new AbortController();
     ac.abort();
-    const err = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true, signal: ac.signal }).catch(
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true, signal: ac.signal }).catch(
       (e: unknown) => e,
     );
     expect((err as FetchError).kind).toBe('network');
@@ -215,7 +285,7 @@ describe('fetchStations', () => {
     const ac = new AbortController();
     const add = vi.spyOn(ac.signal, 'addEventListener');
     const remove = vi.spyOn(ac.signal, 'removeEventListener');
-    await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true, signal: ac.signal });
+    await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true, signal: ac.signal });
     expect(add).toHaveBeenCalledTimes(1);
     expect(add.mock.calls[0]![0]).toBe('abort');
     expect(add.mock.calls[0]![2]).toEqual({ once: true });
@@ -228,7 +298,7 @@ describe('fetchStations', () => {
     fetchImpl.mockRejectedValue(new TypeError('boom'));
     const ac = new AbortController();
     const remove = vi.spyOn(ac.signal, 'removeEventListener');
-    await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true, signal: ac.signal }).catch(() => {});
+    await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true, signal: ac.signal }).catch(() => {});
     expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
   });
 
@@ -240,7 +310,7 @@ describe('fetchStations', () => {
         }),
     );
     const ac = new AbortController();
-    const promise = fetchStations({
+    const promise = fetchStations('tenerife', {
       fetchImpl,
       timeoutMs: 500,
       now: () => NOW,
@@ -260,7 +330,7 @@ describe('fetchStations', () => {
         }),
     );
     const ac = new AbortController();
-    const promise = fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true, signal: ac.signal });
+    const promise = fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true, signal: ac.signal });
     const assertion = expect(promise).rejects.toMatchObject({ kind: 'network', message: 'aborted' });
     ac.abort();
     await assertion;
@@ -275,7 +345,7 @@ describe('fetchStations', () => {
         });
       return res;
     });
-    const promise = fetchStations({ fetchImpl, timeoutMs: 300, now: () => NOW, isOnline: () => true });
+    const promise = fetchStations('tenerife', { fetchImpl, timeoutMs: 300, now: () => NOW, isOnline: () => true });
     const assertion = expect(promise).rejects.toMatchObject({ kind: 'timeout', message: 'timeout' });
     await vi.advanceTimersByTimeAsync(300);
     await assertion;
@@ -291,7 +361,7 @@ describe('fetchStations', () => {
       };
       return res;
     });
-    const err = await fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true, signal: ac.signal }).catch(
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true, signal: ac.signal }).catch(
       (e: unknown) => e,
     );
     expect((err as FetchError).kind).toBe('network');
@@ -300,7 +370,7 @@ describe('fetchStations', () => {
 
   it('error messages: http, network passthrough, non-Error fallbacks, no stations', async () => {
     const run = (): Promise<unknown> =>
-      fetchStations({ fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
+      fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
 
     fetchImpl.mockResolvedValue(new Response('x', { status: 500 }));
     let err = (await run()) as FetchError;
@@ -332,7 +402,7 @@ describe('fetchStations', () => {
 
     fetchImpl.mockResolvedValue(okResponse(laGomeraBody()));
     err = (await run()) as FetchError;
-    expect(err.message).toBe('no Tenerife stations');
+    expect(err.message).toBe('no stations for area tenerife');
   });
 
   it('FetchError defaults message to kind and keeps status only when given', () => {
@@ -348,7 +418,7 @@ describe('fetchStations', () => {
   it('reports offline with the fetch error message when connectivity drops after rejection', async () => {
     fetchImpl.mockRejectedValue(new TypeError('Failed to fetch'));
     const isOnline = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
-    const err = (await fetchStations({ fetchImpl, now: () => NOW, isOnline }).catch((e: unknown) => e)) as FetchError;
+    const err = (await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline }).catch((e: unknown) => e)) as FetchError;
     expect(err.message).toBe('Failed to fetch');
   });
 });
