@@ -150,12 +150,12 @@ describe('markerModels', () => {
     favorite: false,
   });
 
-  it('maps id, lat, lon, label, tier, cheapest and selected', () => {
+  it('maps id, lat, lon, label, tier, price, cheapest and selected', () => {
     const items = [mk('a', 1.529, 't1', true), mk('b', 1.6, 't5', false)];
     const models = markerModels(items, 'b');
     expect(models).toEqual([
-      { id: 'a', lat: items[0]!.station.lat, lon: -16.5, label: formatPriceShort(1.529), tier: 't1', selected: false, cheapest: true },
-      { id: 'b', lat: items[1]!.station.lat, lon: -16.5, label: formatPriceShort(1.6), tier: 't5', selected: true, cheapest: false },
+      { id: 'a', lat: items[0]!.station.lat, lon: -16.5, label: formatPriceShort(1.529), tier: 't1', price: 1.529, selected: false, cheapest: true },
+      { id: 'b', lat: items[1]!.station.lat, lon: -16.5, label: formatPriceShort(1.6), tier: 't5', price: 1.6, selected: true, cheapest: false },
     ]);
   });
 
@@ -163,6 +163,49 @@ describe('markerModels', () => {
     const items = [mk('a', 1.5, 't3', false)];
     expect(markerModels(items, null)[0]!.selected).toBe(false);
     expect(markerModels(items, 'zzz')[0]!.selected).toBe(false);
+  });
+});
+
+describe('markerModels price for coloured groups', () => {
+  const hours = 'L-D: 06:00-22:00';
+  const five = () => [
+    makeStation({ id: 'a', hours, prices: { g95: 1.3, diesel: 1.2 } }),
+    makeStation({ id: 'b', hours, prices: { g95: 1.4, diesel: 1.9 } }),
+    makeStation({ id: 'c', hours, prices: { g95: 1.5, diesel: 1.5 } }),
+    makeStation({ id: 'd', hours, prices: { g95: 1.6, diesel: 1.4 } }),
+    makeStation({ id: 'e', hours, prices: { g95: 1.7, diesel: 1.3 } }),
+  ];
+  const info = (s: AppState) => markerModels(listItems(s), null).map((m) => [m.id, m.price, m.tier, m.cheapest]);
+
+  it('carries the raw price of every station, not the formatted label', () => {
+    const models = markerModels(listItems(stateWith({ stations: five(), fuel: 'g95' })), null);
+    expect(models.map((m) => m.price)).toEqual([1.3, 1.4, 1.5, 1.6, 1.7]);
+    expect(models.every((m) => typeof m.price === 'number')).toBe(true);
+  });
+
+  it('price, tier and cheapest follow the selected fuel', () => {
+    const g95 = info(stateWith({ stations: five(), fuel: 'g95' }));
+    const diesel = info(stateWith({ stations: five(), fuel: 'diesel' }));
+    expect(g95.find((r) => r[0] === 'a')).toEqual(['a', 1.3, 't1', true]);
+    expect(diesel.find((r) => r[0] === 'a')).toEqual(['a', 1.2, 't1', true]);
+    expect(diesel.find((r) => r[0] === 'b')).toEqual(['b', 1.9, 't5', false]);
+    expect(g95.find((r) => r[0] === 'b')).toEqual(['b', 1.4, 't2', false]);
+  });
+
+  it('a search keeps the tiers and prices of the matching stations as over the whole area', () => {
+    const stations = five();
+    stations[0] = makeStation({ id: 'a', brand: 'CEPSA', hours, prices: { g95: 1.3 } });
+    stations[4] = makeStation({ id: 'e', brand: 'CEPSA', hours, prices: { g95: 1.7 } });
+    const all = info(stateWith({ stations, fuel: 'g95' }));
+    const found = info(stateWith({ stations, fuel: 'g95', query: 'cepsa' }));
+    expect(found.map((r) => r[0])).toEqual(['a', 'e']);
+    expect(found).toEqual(all.filter((r) => r[0] === 'a' || r[0] === 'e'));
+    expect(found[1]).toEqual(['e', 1.7, 't5', false]);
+  });
+
+  it('favourites scope keeps the tiers of the whole area and drops cheapest when it is not a favourite', () => {
+    const found = info(stateWith({ stations: five(), fuel: 'g95', scope: 'favorites', favorites: ['b', 'e'] }));
+    expect(found).toEqual([['b', 1.4, 't2', false], ['e', 1.7, 't5', false]]);
   });
 });
 

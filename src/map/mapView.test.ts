@@ -11,12 +11,14 @@ import { SPAIN_BOUNDS } from '../data/areas';
 //   createMapView(container, { bounds?: Bounds, ... })   first view; default SPAIN_BOUNDS
 //   setStations(markers, grouped = false)   grouped: all but the selected pin go to a pin group
 // A group's icon element has class `pin-group` (+ `pin-group--cheapest`) and its count as text.
+// Markers carry `tier`, `price` (number from MarkerViewModel.price) and `cheapest` in their options; a group
+// takes class `pin-group--tN` of its lowest-priced child and aria-label S.pinGroup(n, formatPrice(lowest), cheapest).
 // Markers carry `cheapest` in their options. Enter (keydown/keypress) on a pin calls the click callback once.
 const TF = { south: 28.0, west: -16.95, north: 28.6, east: -16.1 };
 const TF_LATLNGS = [[28.0, -16.95], [28.6, -16.1]];
 
 function vm(id: string, over: Partial<MarkerViewModel> = {}): MarkerViewModel {
-  return { id, lat: 28.1 + Number(id) * 0.01, lon: -16.7, label: '1,5' + id, tier: 't3', selected: false, cheapest: false, ...over };
+  return { id, lat: 28.1 + Number(id) * 0.01, lon: -16.7, label: '1,5' + id, tier: 't3', price: Number('1.5' + id), selected: false, cheapest: false, ...over };
 }
 
 let div: HTMLDivElement;
@@ -630,6 +632,85 @@ describe('pins: grouping flag', () => {
       expect(icons().length).toBe(6);
       v.setStations([], false);
       expect(icons().length).toBe(0);
+    });
+
+    describe('group colour, price and badge', () => {
+      const tierOf = (el: Element) => ['t1', 't2', 't3', 't4', 't5'].filter((t) => el.classList.contains(`pin-group--${t}`));
+      const mixed = (over: Record<string, Partial<MarkerViewModel>> = {}) =>
+        near({
+          '1': { tier: 't1', price: 1.431, cheapest: true },
+          '2': { tier: 't2', price: 1.52 },
+          '3': { tier: 't3', price: 1.53 },
+          '4': { tier: 't4', price: 1.54 },
+          '5': { tier: 't5', price: 1.55 },
+          ...over,
+        });
+
+      it('passes tier, price and cheapest in the marker options', () => {
+        const spy = vi.spyOn(L, 'marker');
+        const v = open();
+        v.setStations([vm('1', { tier: 't2', price: 1.499, cheapest: true }), vm('2', { tier: 't4', price: 1.61 })], true);
+        const opts = spy.mock.calls.map((c) => c[1] as { tier?: string; price?: number; cheapest?: boolean });
+        expect(opts.map((o) => [o.tier, o.price, o.cheapest])).toEqual([['t2', 1.499, true], ['t4', 1.61, false]]);
+      });
+
+      it('colours the group with the tier of its cheapest pin and says the lowest price', () => {
+        const v = open();
+        v.setStations(mixed(), true);
+        expect(groups()).toHaveLength(1);
+        expect(tierOf(groups()[0]!)).toEqual(['t1']);
+        expect(groups()[0]!.getAttribute('aria-label')).toBe('5 gasolineras agrupadas, desde 1,431 €/L, incluye la más barata');
+      });
+
+      it('colours by price and not by the cheapest flag: no badge, tier of the lowest price', () => {
+        const v = open();
+        v.setStations(mixed({ '1': { tier: 't2', price: 1.45, cheapest: false }, '2': { tier: 't4', price: 1.5 } }), true);
+        expect(tierOf(groups()[0]!)).toEqual(['t2']);
+        expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(false);
+        expect(groups()[0]!.getAttribute('aria-label')).toBe('5 gasolineras agrupadas, desde 1,450 €/L');
+      });
+
+      it.each(['t1', 't2', 't3', 't4', 't5'] as const)('a group whose cheapest is %s gets that class only', (tier) => {
+        const v = open();
+        v.setStations(near({ '1': { tier, price: 1.4 } }), true);
+        expect(tierOf(groups()[0]!)).toEqual([tier]);
+      });
+
+      it('selecting the cheapest pin gives the group the next price colour and label and removes the badge; clearing restores', () => {
+        const v = open();
+        v.setStations(mixed(), true);
+        v.setStations(mixed({ '1': { tier: 't1', price: 1.431, cheapest: true, selected: true } }), true);
+        expect(groups().map((g) => g.textContent)).toEqual(['4']);
+        expect(tierOf(groups()[0]!)).toEqual(['t2']);
+        expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(false);
+        expect(groups()[0]!.getAttribute('aria-label')).toBe('4 gasolineras agrupadas, desde 1,520 €/L');
+        expect(div.querySelectorAll('.price-pin--selected.price-pin--t1').length).toBe(1);
+        v.setStations(mixed(), true);
+        expect(groups().map((g) => g.textContent)).toEqual(['5']);
+        expect(tierOf(groups()[0]!)).toEqual(['t1']);
+        expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(true);
+        expect(groups()[0]!.getAttribute('aria-label')).toBe('5 gasolineras agrupadas, desde 1,431 €/L, incluye la más barata');
+      });
+
+      it('selecting a pin that is not the cheapest keeps colour, label and badge', () => {
+        const v = open();
+        v.setStations(mixed({ '4': { tier: 't4', price: 1.54, selected: true } }), true);
+        expect(tierOf(groups()[0]!)).toEqual(['t1']);
+        expect(groups()[0]!.getAttribute('aria-label')).toBe('4 gasolineras agrupadas, desde 1,431 €/L, incluye la más barata');
+      });
+
+      it('new prices or fewer pins update colour, label and badge', () => {
+        const v = open();
+        v.setStations(mixed(), true);
+        v.setStations(mixed({ '1': { tier: 't5', price: 1.8, cheapest: false }, '2': { tier: 't2', price: 1.52, cheapest: true } }), true);
+        expect(tierOf(groups()[0]!)).toEqual(['t2']);
+        expect(groups()[0]!.getAttribute('aria-label')).toBe('5 gasolineras agrupadas, desde 1,520 €/L, incluye la más barata');
+        v.setStations(mixed().slice(3), true);
+        expect(groups().map((g) => g.textContent)).toEqual(['2']);
+        expect(tierOf(groups()[0]!)).toEqual(['t4']);
+        expect(groups()[0]!.getAttribute('aria-label')).toBe('2 gasolineras agrupadas, desde 1,540 €/L');
+        expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(false);
+      });
     });
 
     it('destroy works with a group present', () => {
