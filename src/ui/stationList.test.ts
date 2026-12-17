@@ -44,7 +44,7 @@ afterEach(() => {
 
 function mount(over: Partial<StationListProps> = {}) {
   const h = { onSelect: vi.fn(), onSort: vi.fn(), onRetry: vi.fn(), onSearch: vi.fn(), onSearchFocus: vi.fn(),
-    onScope: vi.fn(), onToggleFavorite: vi.fn() };
+    onScope: vi.fn(), onToggleFavorite: vi.fn(), onChooseArea: vi.fn() };
   const c = createStationList(h);
   const props: StationListProps = {
     status: 'ready',
@@ -56,7 +56,10 @@ function mount(over: Partial<StationListProps> = {}) {
     geoStatus: 'ok',
     query: '',
     scope: 'all',
-    favoriteCount: 0,
+    favoriteTotal: 0,
+    favoriteInArea: 0,
+    areaName: 'Tenerife',
+    locating: false,
     ...over,
   };
   c.update(props);
@@ -586,41 +589,185 @@ describe('createStationList favorites', () => {
 
   describe('empty states', () => {
     const text = (el: HTMLElement) => el.querySelector('.list-content > p.list-state')!.textContent;
+    const fav = { items: [], scope: 'favorites' as const };
 
-    it('favorites scope with no favorites', () => {
-      const { c } = mount({ items: [], scope: 'favorites', favoriteCount: 0 });
+    it('no favourites at all', () => {
+      const { c } = mount({ ...fav, favoriteTotal: 0, favoriteInArea: 0 });
       expect(text(c.el)).toBe(S.noFavorites);
     });
 
-    it('favorites scope, favorites exist, no query', () => {
-      const { c } = mount({ items: [], scope: 'favorites', favoriteCount: 2 });
-      expect(text(c.el)).toBe(S.noFavoritesForFuel('Gasolina 95'));
+    it('no favourites at all wins over a search text', () => {
+      const { c } = mount({ ...fav, favoriteTotal: 0, favoriteInArea: 0, query: 'xx' });
+      expect(text(c.el)).toBe(S.noFavorites);
     });
 
-    it('favorites scope, favorites exist, query', () => {
-      const { c } = mount({ items: [], scope: 'favorites', favoriteCount: 2, query: 'xx' });
+    it('favourites exist but none in the area', () => {
+      const { c } = mount({ ...fav, favoriteTotal: 2, favoriteInArea: 0, areaName: 'Girona' });
+      expect(text(c.el)).toBe(S.noFavoritesInArea('Girona'));
+    });
+
+    it('none in the area wins over a search text', () => {
+      const { c } = mount({ ...fav, favoriteTotal: 2, favoriteInArea: 0, areaName: 'Girona', query: 'xx' });
+      expect(text(c.el)).toBe(S.noFavoritesInArea('Girona'));
+    });
+
+    it('favourites in the area, search text', () => {
+      const { c } = mount({ ...fav, favoriteTotal: 2, favoriteInArea: 1, query: 'xx' });
       expect(text(c.el)).toBe(S.noStationsMatch('xx'));
     });
 
-    it('favorites scope, no favorites, query still shows noFavorites', () => {
-      const { c } = mount({ items: [], scope: 'favorites', favoriteCount: 0, query: 'xx' });
-      expect(text(c.el)).toBe(S.noFavorites);
+    it('favourites in the area, no search text', () => {
+      const { c } = mount({ ...fav, favoriteTotal: 2, favoriteInArea: 1 });
+      expect(text(c.el)).toBe(S.noFavoritesForFuel('Gasolina 95'));
     });
 
     it('all scope keeps the existing messages', () => {
-      const a = mount({ items: [], scope: 'all', favoriteCount: 0 });
+      const a = mount({ items: [], scope: 'all' });
       expect(text(a.c.el)).toBe(S.noStationsForFuel('Gasolina 95'));
-      const b = mount({ items: [], scope: 'all', favoriteCount: 3, query: 'xx' });
+      const b = mount({ items: [], scope: 'all', favoriteTotal: 3, favoriteInArea: 3, query: 'xx' });
       expect(text(b.c.el)).toBe(S.noStationsMatch('xx'));
     });
 
     it('loading and error take precedence in favorites scope', () => {
-      const l = mount({ status: 'loading', items: [], scope: 'favorites', favoriteCount: 0 });
+      const l = mount({ status: 'loading', ...fav });
       expect(l.c.el.textContent).toContain(S.loading);
       expect(l.c.el.textContent).not.toContain(S.noFavorites);
-      const e = mount({ status: 'error', lastError: 'network', items: [], scope: 'favorites', favoriteCount: 0 });
+      const e = mount({ status: 'error', lastError: 'network', ...fav });
       expect(e.c.el.textContent).toContain(S.loadFailed);
       expect(e.c.el.textContent).not.toContain(S.noFavorites);
+    });
+  });
+
+  describe('no area', () => {
+    it('shows the help text and a choose button calling onChooseArea', () => {
+      const { c, h } = mount({ areaName: null, items: [], status: 'ready' });
+      expect(c.el.textContent).toContain(S.chooseAreaHelp);
+      expect(c.el.textContent).not.toContain(S.noStationsForFuel('Gasolina 95'));
+      expect(c.el.textContent).not.toContain(S.locationPending);
+      btn(c.el, S.chooseArea).click();
+      expect(h.onChooseArea).toHaveBeenCalledTimes(1);
+    });
+
+    it('with locating, also shows the searching text', () => {
+      const { c } = mount({ areaName: null, items: [], locating: true });
+      expect(c.el.textContent).toContain(S.chooseAreaHelp);
+      expect(c.el.textContent).toContain(S.locationPending);
+      expect(Array.from(c.el.querySelectorAll('button')).some((b) => b.textContent === S.chooseArea)).toBe(true);
+    });
+
+    it('with an area there is no choose button', () => {
+      const { c } = mount();
+      expect(c.el.textContent).not.toContain(S.chooseAreaHelp);
+      expect(Array.from(c.el.querySelectorAll('button')).some((b) => b.textContent === S.chooseArea)).toBe(false);
+    });
+  });
+
+  describe('row reuse', () => {
+    const lis = (el: HTMLElement) => Array.from(el.querySelectorAll<HTMLElement>('li.station-item'));
+
+    it('equal items keep the same li nodes', () => {
+      const { c, props } = mount();
+      const before = lis(c.el);
+      expect(before).toHaveLength(2);
+      c.update({ ...props, items: twoItems() });
+      const after = lis(c.el);
+      expect(after[0]).toBe(before[0]);
+      expect(after[1]).toBe(before[1]);
+    });
+
+    it('keeps the list element and focus on a row control', () => {
+      const { c, props } = mount();
+      const ul = c.el.querySelector('ul');
+      const star = lis(c.el)[0]!.querySelector<HTMLElement>('.fav-btn')!;
+      star.focus();
+      expect(document.activeElement).toBe(star);
+      c.update({ ...props, items: twoItems() });
+      expect(c.el.querySelector('ul')).toBe(ul);
+      expect(document.activeElement).toBe(star);
+    });
+
+    it('a changed price replaces only that row', () => {
+      const { c, props } = mount();
+      const before = lis(c.el);
+      const items = twoItems();
+      items[1] = { ...items[1]!, price: 1.75 };
+      c.update({ ...props, items });
+      const after = lis(c.el);
+      expect(after[0]).toBe(before[0]);
+      expect(after[1]).not.toBe(before[1]);
+      expect(after[1]!.textContent).toContain(formatPrice(1.75));
+    });
+
+    it('a changed favourite flag replaces only that row', () => {
+      const { c, props } = mount();
+      const before = lis(c.el);
+      const items = twoItems();
+      items[0] = { ...items[0]!, favorite: true };
+      c.update({ ...props, items });
+      const after = lis(c.el);
+      expect(after[0]).not.toBe(before[0]);
+      expect(after[1]).toBe(before[1]);
+      expect(after[0]!.querySelector('.fav-btn')!.getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('a new order reuses the nodes', () => {
+      const { c, props } = mount();
+      const before = lis(c.el);
+      c.update({ ...props, items: twoItems().reverse() });
+      const after = lis(c.el);
+      expect(after).toHaveLength(2);
+      expect(after[0]).toBe(before[1]);
+      expect(after[1]).toBe(before[0]);
+      expect(after[0]!.textContent).toContain('CEPSA');
+    });
+
+    it('a partly changed order (first row unchanged) reorders the DOM and reuses nodes', () => {
+      const [a, b] = twoItems();
+      const cItem = item({ station: makeStation({ id: 'c', brand: 'SHELL', address: 'CALLE C', municipality: 'Adeje' }) });
+      const { c, props } = mount({ items: [a!, b!, cItem] });
+      const before = lis(c.el);
+      expect(before).toHaveLength(3);
+      c.update({ ...props, items: [a!, cItem, b!] });
+      const after = lis(c.el);
+      expect(after).toHaveLength(3);
+      expect(after[0]).toBe(before[0]);
+      expect(after[1]).toBe(before[2]);
+      expect(after[2]).toBe(before[1]);
+      expect(after[1]!.textContent).toContain('SHELL');
+      expect(after[2]!.textContent).toContain('CEPSA');
+    });
+
+    it('a removed item disappears and the others stay', () => {
+      const { c, props } = mount();
+      const before = lis(c.el);
+      c.update({ ...props, items: twoItems().slice(1) });
+      const after = lis(c.el);
+      expect(after).toHaveLength(1);
+      expect(after[0]).toBe(before[1]);
+      expect(c.el.textContent).not.toContain('REPSOL');
+    });
+
+    it('rows come back after an empty state', () => {
+      const { c, props } = mount();
+      const before = lis(c.el);
+      c.update({ ...props, items: [] });
+      expect(lis(c.el)).toHaveLength(0);
+      c.update({ ...props, items: twoItems() });
+      const after = lis(c.el);
+      expect(after).toHaveLength(2);
+      expect(after[0]!.textContent).toContain('REPSOL');
+      expect(after[1]!.textContent).toContain('CEPSA');
+      expect(after[0]).toBe(before[0]);
+    });
+
+    it('rows come back after an error state, and clicks still work', () => {
+      const { c, h, props } = mount();
+      c.update({ ...props, status: 'error', lastError: 'network', items: [] });
+      expect(lis(c.el)).toHaveLength(0);
+      c.update({ ...props, items: twoItems() });
+      expect(lis(c.el)).toHaveLength(2);
+      c.el.querySelectorAll<HTMLElement>('.station-row')[1]!.click();
+      expect(h.onSelect).toHaveBeenCalledWith('b');
     });
   });
 });
