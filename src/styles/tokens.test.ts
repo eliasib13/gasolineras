@@ -119,3 +119,43 @@ describe('old tier names', () => {
     expect(css).not.toMatch(old);
   });
 });
+
+describe('pin group tokens', () => {
+  const hex = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+  it.each(['--group-bg', '--group-fg', '--group-coin-bg', '--group-coin-fg'])('defines %s as a hex colour', (name) => {
+    expect(token(name)).toMatch(hex);
+  });
+
+  it('--group-fg on --group-bg is at least 4.5:1', () => {
+    const bg = token('--group-bg');
+    const fg = token('--group-fg');
+    expect(bg).toBeDefined();
+    expect(fg).toBeDefined();
+    expect(contrast(fg!, bg!)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('--group-coin-fg on --group-coin-bg is at least 4.5:1', () => {
+    const bg = token('--group-coin-bg');
+    const fg = token('--group-coin-fg');
+    expect(bg).toBeDefined();
+    expect(fg).toBeDefined();
+    expect(contrast(fg!, bg!)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('--group-bg differs from the five tier backgrounds', () => {
+    const g = token('--group-bg');
+    expect(g).toBeDefined();
+    const gl = parseHex(g!).join(',');
+    for (const n of tiers) {
+      expect(gl).not.toBe(parseHex(token(`--tier-${n}-bg`)!).join(','));
+    }
+  });
+
+  it('--group-bg is near-grey: red, green and blue within 32 of each other', () => {
+    const g = token('--group-bg');
+    expect(g).toBeDefined();
+    const ch = parseHex(g!);
+    expect(Math.max(...ch) - Math.min(...ch)).toBeLessThanOrEqual(32);
+  });
+});
