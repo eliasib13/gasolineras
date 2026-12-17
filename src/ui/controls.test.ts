@@ -20,6 +20,8 @@ function props(over: Partial<ControlsProps> = {}): ControlsProps {
     hasStations: true,
     dataSource: 'live',
     notice: null,
+    areaName: 'Santa Cruz de Tenerife',
+    timeZone: 'Atlantic/Canary',
     ...over,
   };
 }
@@ -27,10 +29,11 @@ function props(over: Partial<ControlsProps> = {}): ControlsProps {
 function setup(over: Partial<ControlsProps> = {}) {
   const onRefresh = vi.fn();
   const onLocate = vi.fn();
-  const c = createControls({ onRefresh, onLocate });
+  const onArea = vi.fn();
+  const c = createControls({ onRefresh, onLocate, onArea });
   c.update(props(over));
   const q = <T extends HTMLElement>(s: string) => c.el.querySelector<T>(s);
-  return { c, onRefresh, onLocate, q };
+  return { c, onRefresh, onLocate, onArea, q };
 }
 
 const refreshBtn = (el: HTMLElement) => el.querySelector<HTMLButtonElement>(`button[aria-label="${S.refresh}"]`)!;
@@ -208,7 +211,7 @@ describe('S error texts', () => {
 
 describe('createControls structure and pill visibility (mutation)', () => {
   it('root, wrapper and initial hidden states before any update', () => {
-    const c = createControls({ onRefresh: vi.fn(), onLocate: vi.fn() });
+    const c = createControls({ onRefresh: vi.fn(), onLocate: vi.fn(), onArea: vi.fn() });
     expect(c.el.classList.contains('controls')).toBe(true);
     const pill = c.el.querySelector<HTMLElement>('.updated')!;
     const banner = c.el.querySelector<HTMLElement>('.banner')!;
@@ -288,5 +291,68 @@ describe('createControls structure and pill visibility (mutation)', () => {
     expect(r.textContent).toBe(S.retry);
     r.click();
     expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('createControls area button and time zone', () => {
+  const areaBtn = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('button.area-btn')!;
+
+  it('shows the area name and calls onArea on click', () => {
+    const { c, onArea } = setup({ areaName: 'Girona' });
+    const b = areaBtn(c.el);
+    expect(b).not.toBeNull();
+    expect(b.getAttribute('type')).toBe('button');
+    expect(b.textContent).toContain('Girona');
+    b.click();
+    expect(onArea).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows S.chooseArea when the area is null and still calls onArea', () => {
+    const { c, onArea } = setup({ areaName: null });
+    const b = areaBtn(c.el);
+    expect(b.textContent).toContain(S.chooseArea);
+    b.click();
+    expect(onArea).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates the name when the area changes', () => {
+    const { c } = setup({ areaName: 'Girona' });
+    c.update(props({ areaName: 'Lleida' }));
+    expect(areaBtn(c.el).textContent).toContain('Lleida');
+    expect(areaBtn(c.el).textContent).not.toContain('Girona');
+  });
+
+  it('places the area button after the fuel-chip slot, before the pill and banner', () => {
+    const { c } = setup();
+    const kids = Array.from(c.el.children);
+    expect(areaBtn(c.el)).not.toBeNull();
+    const btnWrap = kids.find((k) => k.contains(areaBtn(c.el)))!;
+    expect(btnWrap).toBeTruthy();
+    expect(kids.indexOf(btnWrap)).toBeLessThan(kids.indexOf(c.el.querySelector('.updated')!));
+    expect(kids.indexOf(btnWrap)).toBeLessThan(kids.indexOf(c.el.querySelector('.banner')!));
+  });
+
+  it('22:36Z in November shows 22:36 with the Canary zone', () => {
+    const { q } = setup({ timeZone: 'Atlantic/Canary' });
+    expect(q('.updated')!.textContent).toBe(S.updated('22:36', 'hace 3 min'));
+  });
+
+  it('22:36Z in November shows 23:36 with Madrid', () => {
+    const { q } = setup({ timeZone: 'Europe/Madrid' });
+    expect(q('.updated')!.textContent).toBe(S.updated('23:36', 'hace 3 min'));
+  });
+
+  it('banner times use the given zone', () => {
+    const { q } = setup({ timeZone: 'Europe/Madrid', online: false });
+    expect(q('.banner')!.textContent).toBe(S.offlineWithData('23:36'));
+  });
+
+  it('refresh is disabled without an area and enabled with one', () => {
+    const { c, onRefresh } = setup({ areaName: null });
+    expect(refreshBtn(c.el).disabled).toBe(true);
+    refreshBtn(c.el).click();
+    expect(onRefresh).not.toHaveBeenCalled();
+    c.update(props({ areaName: 'Girona' }));
+    expect(refreshBtn(c.el).disabled).toBe(false);
   });
 });
