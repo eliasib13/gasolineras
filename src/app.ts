@@ -3,15 +3,18 @@ import type { MapView } from './map/mapView';
 import type { StorageLike } from './state/preferences';
 import type { Store } from './state/store';
 import { FetchError } from './data/api';
-import { haversineKm, isWithinBounds } from './domain/geo';
+import { areaById, groupsPins, SPAIN_BOUNDS, timeZoneOf, type AreaId, type AreaMode } from './data/areas';
+import { haversineKm, isWithinBounds, type Bounds } from './domain/geo';
 import { openStatus } from './domain/hours';
 import { fuelById } from './fuels';
 import { watchUserLocation } from './geo/location';
 import { loadFavorites, saveFavorites, toggleFavorite } from './state/favorites';
+import { initialArea } from './state/initialArea';
 import { loadPrefs, savePrefs } from './state/preferences';
 import { availableFuels, effectiveSort, listItems, markerModels, selectedStation } from './state/selectors';
 import { loadCachedStations, saveCachedStations } from './state/stationCache';
 import { createStore, initialState } from './state/store';
+import { createAreaPicker } from './ui/areaPicker';
 import { createBottomSheet } from './ui/bottomSheet';
 import { createControls } from './ui/controls';
 import { h } from './ui/dom';
@@ -22,9 +25,12 @@ import { S } from './ui/strings';
 
 export interface AppDeps {
   root: HTMLElement;
-  fetchStations: () => Promise<StationsResult>;
+  fetchStations: (area: AreaId, signal: AbortSignal) => Promise<StationsResult>;
   geolocation: Geolocation | undefined;
-  createMapView: (el: HTMLElement, opts?: { bottomInset?: () => number; storage?: StorageLike | null }) => MapView;
+  createMapView: (
+    el: HTMLElement,
+    opts?: { bottomInset?: () => number; storage?: StorageLike | null; bounds?: Bounds },
+  ) => MapView;
   storage: StorageLike | null;
   now: () => Date;
   isOnline: () => boolean;
@@ -39,31 +45,34 @@ export interface App {
   destroy(): void;
 }
 
-const TENERIFE_FOCUS_BOUNDS = { south: 27.9, west: -17.0, north: 28.7, east: -16.0 };
+interface ActiveRequest {
+  area: AreaId;
+  controller: AbortController;
+  promise: Promise<void>;
+}
+
 const TICK_MS = 30_000;
 const NOTICE_MS = 6_000;
 const STALE_MS = 30 * 60_000;
 
 export function createApp(deps: AppDeps): App {
   const { storage } = deps;
-  const store = createStore<AppState>(initialState(loadPrefs(storage), deps.now(), deps.isOnline(), loadFavorites(storage)));
+  const prefs = loadPrefs(storage);
+  const start = initialArea(storage);
+  const store = createStore<AppState>(
+    initialState({ ...prefs, ...start }, deps.now(), deps.isOnline(), loadFavorites(storage)),
+  );
+  // An existing user without a saved area: keep the one just decided.
+  if (start.area !== null && prefs.area === undefined) persistPrefs();
 
-  const cached = loadCachedStations(storage);
-  if (cached) {
-    store.setState({
-      stations: cached.stations,
-      sourceDate: cached.sourceDate,
-      fetchedAt: cached.fetchedAt,
-      status: 'ready',
-      dataSource: 'cache',
-    });
-  }
+  if (start.area !== null) store.setState(cachedPatch(start.area) ?? {});
 
   let destroyed = false;
-  let inflight: Promise<void> | null = null;
+  let active: ActiveRequest | null = null;
   let notice: string | null = null;
   let noticeTimer: ReturnType<typeof setTimeout> | null = null;
   let focusedOnUser = false;
+  let pickerOpen = start.area === null;
 
   // ---- DOM ----
   const mapEl = h('div', { class: 'map' });
@@ -74,7 +83,7 @@ export function createApp(deps: AppDeps): App {
   } });
   const topBar = h('div', { class: 'top-bar' }, fuelFilter.el);
 
-  const controls = createControls({ onRefresh: () => void refresh(), onLocate: locate });
+  const controls = createControls({ onRefresh: () => void refresh(), onLocate: locate, onArea: openPicker });
 
   const sheet = createBottomSheet({ onSnapChange: (sheet) => store.setState({ sheet }) });
 
@@ -90,6 +99,7 @@ export function createApp(deps: AppDeps): App {
     },
     onToggleFavorite: toggleFav,
     onRetry: () => void refresh(),
+    onChooseArea: openPicker,
     onSearch: (query) => store.setState({ query }),
     onSearchFocus: () => {
       if (store.getState().sheet === 'peek') store.setState({ sheet: 'half' });
@@ -101,15 +111,29 @@ export function createApp(deps: AppDeps): App {
   });
   let mounted: 'list' | 'detail' | null = null;
 
-  deps.root.append(mapEl, topBar, controls.el, sheet.el);
+  const picker = createAreaPicker({
+    onSelect: (id) => {
+      pickerOpen = false;
+      setArea(id as AreaId, 'fixed');
+      renderPicker(store.getState());
+    },
+    onAuto: () => {}, // not offered: showAuto is false
+    onClose: () => {
+      pickerOpen = false;
+      renderPicker(store.getState());
+    },
+  });
+
+  deps.root.append(mapEl, topBar, controls.el, sheet.el, picker.el);
   const map = deps.createMapView(mapEl, {
     bottomInset: () => sheet.coveredHeight(store.getState().sheet),
     storage,
+    bounds: start.area === null ? SPAIN_BOUNDS : areaById(start.area).bounds,
   });
 
   function persistPrefs(): void {
     const s = store.getState();
-    savePrefs(storage, { fuel: s.fuel, sortBy: s.sortBy, scope: s.scope });
+    savePrefs(storage, { fuel: s.fuel, sortBy: s.sortBy, scope: s.scope, area: s.area, areaMode: s.areaMode });
   }
 
   function toggleFav(id: string): void {
@@ -146,29 +170,73 @@ export function createApp(deps: AppDeps): App {
     }
   }
 
-  function useCache(result: StationsResult): void {
-    store.setState({
-      stations: result.stations,
-      sourceDate: result.sourceDate,
-      fetchedAt: result.fetchedAt,
+  function openPicker(): void {
+    pickerOpen = true;
+    renderPicker(store.getState());
+  }
+
+  function cachedPatch(area: AreaId): Partial<AppState> | null {
+    const cached = loadCachedStations(storage);
+    if (cached?.area !== area) return null;
+    return {
+      stations: cached.stations,
+      sourceDate: cached.sourceDate,
+      fetchedAt: cached.fetchedAt,
       status: 'ready',
       dataSource: 'cache',
+    };
+  }
+
+  function setArea(area: AreaId, areaMode: AreaMode): void {
+    if (area === store.getState().area) {
+      store.setState({ areaMode });
+      persistPrefs();
+      return;
+    }
+    abortActive();
+    store.setState({
+      area,
+      areaMode,
+      stations: [],
+      sourceDate: null,
+      fetchedAt: null,
+      dataSource: null,
+      lastError: null,
+      refreshing: false,
+      status: 'loading',
+      selectedId: null,
+      query: '',
+      ...cachedPatch(area),
     });
+    persistPrefs();
+    map.fitArea(areaById(area).bounds);
+    void refresh();
+  }
+
+  function abortActive(): void {
+    const old = active;
+    active = null;
+    old?.controller.abort();
   }
 
   function refresh(): Promise<void> {
-    if (inflight) return inflight;
+    const { area } = store.getState();
+    if (area === null) return Promise.resolve();
+    if (active?.area === area) return active.promise;
+    abortActive();
     store.setState({ refreshing: true });
+    const controller = new AbortController();
     let p: Promise<StationsResult>;
     try {
-      p = deps.fetchStations();
+      p = deps.fetchStations(area, controller.signal);
     } catch (e) {
       p = Promise.reject(e);
     }
-    inflight = p
+    // Aborting only saves data: the `active !== mine` checks are what keeps a late answer out.
+    const promise = p
       .then(
         (result) => {
-          if (destroyed) return;
+          if (destroyed || active !== mine) return;
           const selectedId = store.getState().selectedId;
           store.setState({
             stations: result.stations,
@@ -180,22 +248,22 @@ export function createApp(deps: AppDeps): App {
             refreshing: false,
             selectedId: selectedId !== null && result.stations.some((x) => x.id === selectedId) ? selectedId : null,
           });
-          saveCachedStations(storage, result);
+          saveCachedStations(storage, area, result);
         },
         (err: unknown) => {
-          if (destroyed) return;
+          if (destroyed || active !== mine) return;
           store.setState({ lastError: err instanceof FetchError ? err.kind : 'network', refreshing: false });
           if (store.getState().stations.length === 0) {
-            const fallback = loadCachedStations(storage);
-            if (fallback) useCache(fallback);
-            else store.setState({ status: 'error' });
+            store.setState(cachedPatch(area) ?? { status: 'error' });
           }
         },
       )
       .then(() => {
-        inflight = null;
+        if (active === mine) active = null;
       });
-    return inflight;
+    const mine: ActiveRequest = { area, controller, promise };
+    active = mine;
+    return promise;
   }
 
   // ---- rendering ----
@@ -208,9 +276,21 @@ export function createApp(deps: AppDeps): App {
   let prevPos: LatLon | null | undefined = undefined;
   let prevAcc: number | null | undefined = undefined;
 
+  let prevPicker: { open: boolean; current: AreaId | null; mode: AreaMode } | null = null;
+
+  // The picker rebuilds its options on update, which would drop keyboard focus on every tick.
+  function renderPicker(s: AppState): void {
+    const next = { open: pickerOpen, current: s.area, mode: s.areaMode };
+    if (prevPicker && prevPicker.open === next.open && prevPicker.current === next.current && prevPicker.mode === next.mode) return;
+    prevPicker = next;
+    picker.update({ ...next, showAuto: false });
+  }
+
   function render(s: AppState): void {
     if (destroyed) return;
     const items = listItems(s);
+    const areaName = s.area === null ? null : areaById(s.area).name;
+    const timeZone = timeZoneOf(s.area);
 
     if (s.stations !== prevStations || s.fuel !== prevFuel || s.query !== prevQuery || s.scope !== prevScope || s.favorites !== prevFavorites || s.selectedId !== prevSelected) {
       prevStations = s.stations;
@@ -219,7 +299,7 @@ export function createApp(deps: AppDeps): App {
       prevScope = s.scope;
       prevFavorites = s.favorites;
       prevSelected = s.selectedId;
-      map.setStations(markerModels(items, s.selectedId));
+      map.setStations(markerModels(items, s.selectedId), groupsPins(s.area));
     }
     const pos = s.geo.position;
     if (prevPos === undefined || prevAcc === undefined || !samePos(pos, prevPos) || s.geo.accuracyM !== prevAcc) {
@@ -241,7 +321,10 @@ export function createApp(deps: AppDeps): App {
       hasStations: s.stations.length > 0,
       dataSource: s.dataSource,
       notice,
+      areaName,
+      timeZone,
     });
+    renderPicker(s);
     sheet.update({ snap: s.sheet });
 
     const selected = selectedStation(s);
@@ -255,7 +338,7 @@ export function createApp(deps: AppDeps): App {
           : s.geo.position
             ? haversineKm(s.geo.position, { lat: selected.lat, lon: selected.lon })
             : null,
-        openState: item ? item.openState : openStatus(selected.hours, s.now),
+        openState: item ? item.openState : openStatus(selected.hours, s.now, timeZone),
         platform: deps.platform,
         isFavorite: s.favorites.includes(selected.id),
       });
@@ -270,7 +353,10 @@ export function createApp(deps: AppDeps): App {
         items,
         query: s.query,
         scope: s.scope,
-        favoriteCount: s.favorites.length,
+        favoriteTotal: s.favorites.length,
+        favoriteInArea: s.stations.filter((x) => s.favorites.includes(x.id)).length,
+        areaName,
+        locating: false,
         fuel: fuelById(s.fuel),
         sortBy: effectiveSort(s),
         canSortByDistance: s.geo.position !== null,
@@ -319,7 +405,8 @@ export function createApp(deps: AppDeps): App {
   const stopGeo = watchUserLocation(deps.geolocation, (u) => {
     if (destroyed) return;
     store.setState({ geo: { status: u.status, position: u.position, accuracyM: u.accuracyM } });
-    if (!focusedOnUser && u.status === 'ok' && u.position && isWithinBounds(u.position, TENERIFE_FOCUS_BOUNDS)) {
+    const { area } = store.getState();
+    if (!focusedOnUser && area !== null && u.status === 'ok' && u.position && isWithinBounds(u.position, areaById(area).bounds)) {
       focusedOnUser = true;
       map.focus(u.position, 13);
     }
@@ -331,6 +418,7 @@ export function createApp(deps: AppDeps): App {
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
+      abortActive();
       clearInterval(tick);
       if (noticeTimer !== null) clearTimeout(noticeTimer);
       deps.win.removeEventListener('online', onOnline);

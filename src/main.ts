@@ -17,7 +17,7 @@ function safeLocalStorage(): Storage | null {
 
 createApp({
   root: document.getElementById('app')!,
-  fetchStations: () => fetchStations(),
+  fetchStations: (area, signal) => fetchStations(area, { signal }),
   geolocation: navigator.geolocation,
   createMapView: (el, o) => createMapView(el, { ...o, cartoKey: import.meta.env.VITE_CARTO_KEY }),
   storage: safeLocalStorage(),
