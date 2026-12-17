@@ -31,9 +31,32 @@
 @media (prefers-reduced-motion: reduce) {
   .ctrl-btn.is-spinning svg { animation: none; }
 }
-.updated {
+.area-btn {
   position: fixed;
   top: calc(var(--safe-top) + var(--touch) + var(--space-2) * 2 + var(--space-2));
+  left: calc(var(--space-3) + var(--safe-left));
+  z-index: var(--z-overlay);
+  box-sizing: border-box;
+  max-width: calc(100vw - 48px - var(--space-3) * 3 - var(--safe-left) - var(--safe-right));
+  min-height: var(--touch);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-border);
+  border-radius: calc(var(--touch) / 2);
+  background: var(--c-bg);
+  color: var(--c-text);
+  font: 600 15px/1 var(--font);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+}
+.area-btn__label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.updated {
+  position: fixed;
+  top: calc(var(--safe-top) + var(--touch) * 2 + var(--space-2) * 3 + var(--space-2));
   left: calc(var(--space-3) + var(--safe-left));
   z-index: var(--z-overlay);
   max-width: calc(100vw - 48px - var(--space-3) * 3 - var(--safe-left) - var(--safe-right));
@@ -47,7 +70,7 @@
 .updated[hidden], .banner[hidden] { display: none; }
 .banner {
   position: fixed;
-  top: calc(var(--safe-top) + var(--touch) + var(--space-2) * 2 + 48px + var(--space-4));
+  top: calc(var(--safe-top) + var(--touch) * 2 + var(--space-2) * 4 + 32px + var(--space-2));
   left: calc(var(--space-3) + var(--safe-left));
   right: calc(var(--space-3) * 2 + 48px + var(--safe-right));
   z-index: var(--z-banner);
@@ -80,7 +103,7 @@
   cursor: pointer;
 }
 @media (min-width: 768px) {
-  .updated {
+  .area-btn, .updated {
     left: calc(380px + var(--space-3) + var(--safe-left));
     max-width: calc(100vw - 380px - 48px - var(--space-3) * 3 - var(--safe-left) - var(--safe-right));
   }
