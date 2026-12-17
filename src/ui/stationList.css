@@ -16,7 +16,8 @@
 .list-hint { margin: var(--space-2) 0 0; font-size: 0.85rem; color: var(--c-muted); }
 .list-state { padding: var(--space-4); text-align: center; color: var(--c-muted); }
 .list-state__detail { font-size: 0.9rem; }
-.retry-btn {
+.retry-btn,
+.choose-area-btn {
   min-height: var(--touch);
   padding: 0 var(--space-4);
   border: 0;
@@ -28,7 +29,14 @@
 }
 .station-list { list-style: none; margin: 0; padding: 0; }
 .station-list li { border-top: 1px solid var(--c-border); }
-.station-item { position: relative; }
+.station-item {
+  position: relative;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 88px;
+}
+/* content-visibility clips at the row edge, so the focus ring goes inside. */
+.station-item .station-row:focus-visible,
+.station-item .fav-btn:focus-visible { outline-offset: -3px; }
 .station-item .station-row { padding-right: 60px; }
 .segmented--scope { margin-bottom: var(--space-2); }
 .fav-btn {
