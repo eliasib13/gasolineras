@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'tgp-shell-v2';
+const CACHE = 'tgp-shell-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg'];
 
 function abs(path) {
