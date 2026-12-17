@@ -36,6 +36,9 @@
   top: calc(var(--safe-top) + var(--touch) + var(--space-2) * 2 + var(--space-2));
   left: calc(var(--space-3) + var(--safe-left));
   z-index: var(--z-overlay);
+  display: flex;
+  align-items: center;
+  gap: 6px;
   box-sizing: border-box;
   max-width: calc(100vw - 48px - var(--space-3) * 3 - var(--safe-left) - var(--safe-right));
   min-height: var(--touch);
@@ -48,8 +51,9 @@
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
   cursor: pointer;
 }
+.area-btn__pin { flex: none; }
 .area-btn__label {
-  display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

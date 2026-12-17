@@ -315,6 +315,14 @@ describe('createControls area button and time zone', () => {
     expect(onArea).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['Girona', null])('shows a pin before the name, hidden from screen readers (%s)', (areaName) => {
+    const { c } = setup({ areaName });
+    const b = areaBtn(c.el);
+    expect(b.textContent).toBe(`📍${areaName ?? S.chooseArea}`);
+    expect(b.firstElementChild!.textContent).toBe('📍');
+    expect(b.firstElementChild!.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('updates the name when the area changes', () => {
     const { c } = setup({ areaName: 'Girona' });
     c.update(props({ areaName: 'Lleida' }));
