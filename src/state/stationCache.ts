@@ -1,16 +1,18 @@
+import { isAreaId, type AreaId } from '../data/areas';
 import { isFuelId } from '../fuels';
 import type { StorageLike } from './preferences';
 import type { FuelId, Station, StationsResult } from '../types';
 
 export const CACHE_KEY = 'tgp:stations:v1';
 
-export function saveCachedStations(storage: StorageLike | null, result: StationsResult): boolean {
+export function saveCachedStations(storage: StorageLike | null, area: AreaId, result: StationsResult): boolean {
   if (!storage) return false;
   try {
     storage.setItem(
       CACHE_KEY,
       JSON.stringify({
-        v: 1,
+        v: 2,
+        area,
         sourceDate: result.sourceDate ? result.sourceDate.toISOString() : null,
         fetchedAt: result.fetchedAt.toISOString(),
         stations: result.stations,
@@ -60,7 +62,7 @@ function validStation(x: unknown): Station | null {
   };
 }
 
-export function loadCachedStations(storage: StorageLike | null): StationsResult | null {
+export function loadCachedStations(storage: StorageLike | null): (StationsResult & { area: AreaId }) | null {
   if (!storage) return null;
   let raw: string | null;
   try {
@@ -85,7 +87,10 @@ export function loadCachedStations(storage: StorageLike | null): StationsResult 
   }
   if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return corrupt();
   const o = obj as Record<string, unknown>;
-  if (o.v !== 1) return corrupt();
+  if (o.v !== 1 && o.v !== 2) return corrupt();
+  // v1 payloads predate areas and always hold Tenerife.
+  const area = o.v === 1 ? 'tenerife' : o.area;
+  if (!isAreaId(area)) return corrupt();
   const fetchedAt = typeof o.fetchedAt === 'string' ? new Date(o.fetchedAt) : null;
   if (!fetchedAt || Number.isNaN(fetchedAt.getTime())) return corrupt();
   if (!Array.isArray(o.stations)) return corrupt();
@@ -96,5 +101,5 @@ export function loadCachedStations(storage: StorageLike | null): StationsResult 
     const d = new Date(o.sourceDate);
     if (!Number.isNaN(d.getTime())) sourceDate = d;
   }
-  return { stations, sourceDate, fetchedAt };
+  return { area, stations, sourceDate, fetchedAt };
 }
