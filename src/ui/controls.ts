@@ -16,6 +16,8 @@ export interface ControlsProps {
   hasStations: boolean;
   dataSource: AppState['dataSource'];
   notice: string | null;
+  areaName: string | null;
+  timeZone: string;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -39,7 +41,7 @@ function icon(paths: string[]): SVGElement {
   return svg;
 }
 
-export function createControls(handlers: { onRefresh(): void; onLocate(): void }): Component<ControlsProps> {
+export function createControls(handlers: { onRefresh(): void; onLocate(): void; onArea(): void }): Component<ControlsProps> {
   const locateBtn = h('button', { class: 'ctrl-btn', type: 'button', 'aria-label': S.locate, title: S.locate });
   locateBtn.appendChild(icon(['M12 2v4', 'M12 18v4', 'M2 12h4', 'M18 12h4', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z']));
   locateBtn.addEventListener('click', () => handlers.onLocate());
@@ -48,22 +50,29 @@ export function createControls(handlers: { onRefresh(): void; onLocate(): void }
   refreshBtn.appendChild(icon(['M21 12a9 9 0 1 1-3-6.7', 'M21 3v6h-6']));
   refreshBtn.addEventListener('click', () => handlers.onRefresh());
 
+  const areaLabel = h('span', { class: 'area-btn__label' });
+  const areaBtn = h('button', { class: 'area-btn', type: 'button' }, areaLabel);
+  areaBtn.addEventListener('click', () => handlers.onArea());
+
   const buttons = h('div', { class: 'controls__buttons' }, locateBtn, refreshBtn);
   const pill = h('div', { class: 'updated', hidden: true });
   const banner = h('div', { class: 'banner', role: 'status', 'aria-live': 'polite', hidden: true });
-  const el = h('div', { class: 'controls' }, banner, pill, buttons);
+  const el = h('div', { class: 'controls' }, areaBtn, banner, pill, buttons);
 
   function update(p: ControlsProps): void {
     locateBtn.disabled = p.geoStatus === 'unsupported';
     locateBtn.classList.toggle('ctrl-btn--off', p.geoStatus === 'denied');
 
-    refreshBtn.disabled = p.refreshing;
+    areaLabel.textContent = p.areaName ?? S.chooseArea;
+    areaBtn.title = p.areaName ?? S.chooseArea;
+
+    refreshBtn.disabled = p.refreshing || p.areaName === null;
     refreshBtn.classList.toggle('is-spinning', p.refreshing);
     if (p.refreshing) refreshBtn.setAttribute('aria-busy', 'true');
     else refreshBtn.removeAttribute('aria-busy');
 
     const whenDate = p.sourceDate ?? p.fetchedAt;
-    const when = whenDate ? formatWhen(whenDate, p.now) : '';
+    const when = whenDate ? formatWhen(whenDate, p.now, p.timeZone) : '';
 
     if (p.fetchedAt) {
       pill.textContent = S.updated(when, formatRelative(p.fetchedAt, p.now));
