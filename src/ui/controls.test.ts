@@ -162,10 +162,13 @@ describe('createControls banner', () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it('error without stations does not show the stale text', () => {
-    const { q } = setup({ lastError: 'timeout', hasStations: false, dataSource: null });
+  it('error without stations shows only the error text, with a working Retry button', () => {
+    const { q, onRefresh } = setup({ lastError: 'empty', hasStations: false, dataSource: null });
     const b = q('.banner')!;
-    expect(b.textContent).not.toContain(S.staleData(S.errorText('timeout'), '22:36'));
+    expect(b.hidden).toBe(false);
+    expect(b.textContent).toBe(S.errorText('empty') + S.retry);
+    b.querySelector('button')!.click();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
   it('cached data while refreshing is stale-styled with cachedLoading', () => {
@@ -205,6 +208,7 @@ describe('S error texts', () => {
     expect(S.errorText('http')).toBe('El servicio de precios devolvió un error.');
     expect(S.errorText('network')).toBe('No se pudo conectar con el servicio de precios.');
     expect(S.errorText('invalid')).toBe('El servicio de precios envió datos inesperados.');
+    expect(S.errorText('empty')).toBe('El servicio de precios no tiene datos en este momento. Inténtalo más tarde.');
     expect(S.errorText('offline')).toBe('Sin conexión.');
   });
 });

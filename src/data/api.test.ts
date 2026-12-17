@@ -94,6 +94,19 @@ describe('fetchStations', () => {
     expect((err as FetchError).kind).toBe('invalid');
   });
 
+  it('rejects with kind empty when the service sends an OK answer with an empty list', async () => {
+    fetchImpl.mockResolvedValue(okResponse({ Fecha: '17/12/2026 14:34:39', ListaEESSPrecio: [], ResultadoConsulta: 'OK' }));
+    const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
+    expect((err as FetchError).kind).toBe('empty');
+    expect((err as FetchError).message).toBe('empty station list');
+  });
+
+  it('rejects with kind invalid when the list has rows but none can be read', async () => {
+    fetchImpl.mockResolvedValue(okResponse({ ListaEESSPrecio: [{}], ResultadoConsulta: 'OK' }));
+    const err = await fetchStations('28', { fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
+    expect((err as FetchError).kind).toBe('invalid');
+  });
+
   it('rejects with kind invalid when a valid shape has zero Tenerife stations', async () => {
     fetchImpl.mockResolvedValue(okResponse(laGomeraBody()));
     const err = await fetchStations('tenerife', { fetchImpl, now: () => NOW, isOnline: () => true }).catch((e: unknown) => e);
