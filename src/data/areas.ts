@@ -590,5 +590,5 @@ export function stationsInArea(id: AreaId, stations: Station[]): Station[] {
 }
 
 export function groupsPins(id: AreaId | null): boolean {
-  return id !== null && !ISLAND_IDS.has(id);
+  return id !== null;
 }
