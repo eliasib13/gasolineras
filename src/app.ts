@@ -4,9 +4,10 @@ import type { StorageLike } from './state/preferences';
 import type { Store } from './state/store';
 import { FetchError } from './data/api';
 import { areaById, groupsPins, SPAIN_BOUNDS, timeZoneOf, type AreaId, type AreaMode } from './data/areas';
-import { haversineKm, isWithinBounds, type Bounds } from './domain/geo';
+import { haversineKm, type Bounds } from './domain/geo';
 import { openStatus } from './domain/hours';
 import { fuelById } from './fuels';
+import { detectArea } from './geo/detectArea';
 import { watchUserLocation } from './geo/location';
 import { loadFavorites, saveFavorites, toggleFavorite } from './state/favorites';
 import { initialArea } from './state/initialArea';
@@ -54,6 +55,10 @@ interface ActiveRequest {
 const TICK_MS = 30_000;
 const NOTICE_MS = 6_000;
 const STALE_MS = 30 * 60_000;
+const RETURN_CHECK_MS = 30_000;
+const MAX_ACCURACY_M = 30_000;
+const USER_ZOOM = 13;
+const LOCATE_ZOOM = 15;
 
 export function createApp(deps: AppDeps): App {
   const { storage } = deps;
@@ -72,7 +77,11 @@ export function createApp(deps: AppDeps): App {
   let notice: string | null = null;
   let noticeTimer: ReturnType<typeof setTimeout> | null = null;
   let focusedOnUser = false;
-  let pickerOpen = start.area === null;
+  let pickerOpen = false;
+  // The list opens by itself at most once, and never after the user has opened it.
+  let pickerOffered = false;
+  // Until when the next usable fix is checked for a change of area. Infinity: no limit; null: not checked.
+  let armedUntil: number | null = Infinity;
 
   // ---- DOM ----
   const mapEl = h('div', { class: 'map' });
@@ -117,10 +126,19 @@ export function createApp(deps: AppDeps): App {
       setArea(id as AreaId, 'fixed');
       renderPicker(store.getState());
     },
-    onAuto: () => {}, // not offered: showAuto is false
+    onAuto: () => {
+      pickerOpen = false;
+      store.setState({ areaMode: 'auto' });
+      persistPrefs();
+      armedUntil = Infinity;
+      checkArea(USER_ZOOM);
+      const { status } = store.getState().geo;
+      if (status === 'denied' || status === 'unsupported') showNotice(S.autoNeedsLocation);
+    },
     onClose: () => {
       pickerOpen = false;
       renderPicker(store.getState());
+      if (isArmed()) checkArea(USER_ZOOM);
     },
   });
 
@@ -151,28 +169,77 @@ export function createApp(deps: AppDeps): App {
     map.focus({ lat: station.lat, lon: station.lon });
   }
 
+  /** Replaces the notice and restarts its time. The caller renders. */
   function setNotice(text: string | null): void {
+    if (noticeTimer !== null) clearTimeout(noticeTimer);
+    noticeTimer = null;
     notice = text;
+    if (text !== null) noticeTimer = setTimeout(() => showNotice(null), NOTICE_MS);
+  }
+
+  function showNotice(text: string | null): void {
+    setNotice(text);
     render(store.getState());
   }
 
   function locate(): void {
     const { geo } = store.getState();
     if (geo.position) {
-      map.focus(geo.position, 15);
+      if (!checkArea(LOCATE_ZOOM)) map.focus(geo.position, LOCATE_ZOOM);
     } else if (geo.status === 'denied') {
-      if (noticeTimer !== null) clearTimeout(noticeTimer);
-      setNotice(S.locationDeniedHelp);
-      noticeTimer = setTimeout(() => {
-        noticeTimer = null;
-        setNotice(null);
-      }, NOTICE_MS);
+      showNotice(S.locationDeniedHelp);
     }
   }
 
   function openPicker(): void {
     pickerOpen = true;
+    pickerOffered = true;
     renderPicker(store.getState());
+  }
+
+  /** Without an area, and with no way to find it now, the user has to choose one. Call it after checking the area. */
+  function offerPicker(): void {
+    const { area, geo, online } = store.getState();
+    // Offline there is nothing to show for any area.
+    if (area !== null || pickerOffered || !online || geo.status === 'pending') return;
+    openPicker();
+  }
+
+  function usablePosition(): LatLon | null {
+    const { position, accuracyM } = store.getState().geo;
+    return accuracyM !== null && accuracyM > MAX_ACCURACY_M ? null : position;
+  }
+
+  function isArmed(): boolean {
+    return armedUntil !== null && deps.now().getTime() <= armedUntil;
+  }
+
+  /**
+   * The only place where the area changes by itself: checks the last known position and switches when
+   * it is in another area. Does nothing unless the mode is automatic. Returns whether it switched.
+   */
+  function checkArea(zoom: number): boolean {
+    const { area, areaMode, online } = store.getState();
+    const position = usablePosition();
+    if (areaMode !== 'auto' || position === null) return false;
+    if (pickerOpen) {
+      armedUntil = Infinity; // never change under someone who is choosing
+      return false;
+    }
+    const found = detectArea(position, area);
+    if (found === null || found === area) {
+      // Without an area there is nothing to protect from a change, so keep looking.
+      armedUntil = area === null ? Infinity : null;
+      return false;
+    }
+    if (!online && cachedPatch(found) === null) {
+      armedUntil = Infinity;
+      return false;
+    }
+    armedUntil = null;
+    focusedOnUser = true;
+    setArea(found, 'auto', { position, zoom });
+    return true;
   }
 
   function cachedPatch(area: AreaId): Partial<AppState> | null {
@@ -187,13 +254,15 @@ export function createApp(deps: AppDeps): App {
     };
   }
 
-  function setArea(area: AreaId, areaMode: AreaMode): void {
+  /** `user` is given when the area follows the location: the map goes to the user instead of the whole area. */
+  function setArea(area: AreaId, areaMode: AreaMode, user?: { position: LatLon; zoom: number }): void {
     if (area === store.getState().area) {
       store.setState({ areaMode });
       persistPrefs();
       return;
     }
     abortActive();
+    setNotice(user ? S.areaSwitched(areaById(area).name) : null);
     store.setState({
       area,
       areaMode,
@@ -209,7 +278,9 @@ export function createApp(deps: AppDeps): App {
       ...cachedPatch(area),
     });
     persistPrefs();
-    map.fitArea(areaById(area).bounds);
+    // One move only: Leaflet can ignore a second one while the first is animating.
+    if (user) map.focus(user.position, user.zoom);
+    else map.fitArea(areaById(area).bounds);
     void refresh();
   }
 
@@ -283,7 +354,7 @@ export function createApp(deps: AppDeps): App {
     const next = { open: pickerOpen, current: s.area, mode: s.areaMode };
     if (prevPicker && prevPicker.open === next.open && prevPicker.current === next.current && prevPicker.mode === next.mode) return;
     prevPicker = next;
-    picker.update({ ...next, showAuto: false });
+    picker.update({ ...next, showAuto: true });
   }
 
   function render(s: AppState): void {
@@ -356,7 +427,7 @@ export function createApp(deps: AppDeps): App {
         favoriteTotal: s.favorites.length,
         favoriteInArea: s.stations.filter((x) => s.favorites.includes(x.id)).length,
         areaName,
-        locating: false,
+        locating: s.area === null && s.geo.status === 'pending',
         fuel: fuelById(s.fuel),
         sortBy: effectiveSort(s),
         canSortByDistance: s.geo.position !== null,
@@ -386,12 +457,16 @@ export function createApp(deps: AppDeps): App {
 
   const onOnline = (): void => {
     store.setState({ online: true });
+    if (isArmed()) checkArea(USER_ZOOM);
+    offerPicker();
     const s = store.getState();
     if (s.lastError !== null || s.status === 'error' || s.dataSource === 'cache') void refresh();
   };
   const onOffline = (): void => store.setState({ online: false });
   const onVisibility = (): void => {
     if (deps.doc.visibilityState !== 'visible') return;
+    checkArea(USER_ZOOM);
+    armedUntil = Math.max(armedUntil ?? 0, deps.now().getTime() + RETURN_CHECK_MS);
     const s = store.getState();
     const stale = s.fetchedAt === null ? !s.refreshing : deps.now().getTime() - s.fetchedAt.getTime() > STALE_MS;
     if (stale) void refresh();
@@ -405,12 +480,23 @@ export function createApp(deps: AppDeps): App {
   const stopGeo = watchUserLocation(deps.geolocation, (u) => {
     if (destroyed) return;
     store.setState({ geo: { status: u.status, position: u.position, accuracyM: u.accuracyM } });
-    const { area } = store.getState();
-    if (!focusedOnUser && area !== null && u.status === 'ok' && u.position && isWithinBounds(u.position, areaById(area).bounds)) {
-      focusedOnUser = true;
-      map.focus(u.position, 13);
+    // Any other status may repeat an old position, which is not a fix.
+    if (u.status === 'ok') {
+      if (isArmed()) checkArea(USER_ZOOM);
+      centreOnce();
     }
+    offerPicker();
   });
+
+  /** Centres the map on the first usable fix that is in the current area. */
+  function centreOnce(): void {
+    if (focusedOnUser) return;
+    const { area } = store.getState();
+    const position = usablePosition();
+    if (area === null || position === null || detectArea(position, area) !== area) return;
+    focusedOnUser = true;
+    map.focus(position, USER_ZOOM);
+  }
 
   return {
     store,

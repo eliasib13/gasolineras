@@ -18,7 +18,3 @@ export function haversineKm(a: LatLon, b: LatLon): number {
     Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
-
-export function isWithinBounds(p: LatLon, b: Bounds): boolean {
-  return p.lat >= b.south && p.lat <= b.north && p.lon >= b.west && p.lon <= b.east;
-}
