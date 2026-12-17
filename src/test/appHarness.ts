@@ -81,7 +81,8 @@ export interface Harness {
   mapContainerState: { connectedUnderRoot: boolean | null; childCountAtCall: number | null };
   markerClick: (id: string) => void;
   geo: {
-    success: (lat: number, lon: number, acc?: number) => void;
+    /** `acc` null: the browser does not say how accurate the position is. */
+    success: (lat: number, lon: number, acc?: number | null) => void;
     error: (code: number) => void;
     clearWatch: Mock;
     watchPosition: Mock;
@@ -134,6 +135,8 @@ export interface SetupOptions {
   online?: boolean;
   /** false: do not store an area, so the storage holds exactly what the test puts in it. */
   seedArea?: boolean;
+  /** false: a browser without geolocation. */
+  geolocation?: boolean;
 }
 
 export function setup(opts: SetupOptions = {}): Harness {
@@ -168,6 +171,14 @@ export function setup(opts: SetupOptions = {}): Harness {
     return 7;
   });
   const win = new EventTarget();
+  // `isOnline` follows the same events the app gets, as in a browser.
+  let online = opts.online ?? true;
+  win.addEventListener('online', () => {
+    online = true;
+  });
+  win.addEventListener('offline', () => {
+    online = false;
+  });
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   const mapContainerState: Harness['mapContainerState'] = { connectedUnderRoot: null, childCountAtCall: null };
   const createMapView = vi.fn<AppDeps['createMapView']>((el) => {
@@ -178,11 +189,14 @@ export function setup(opts: SetupOptions = {}): Harness {
   const deps = {
     root,
     fetchStations,
-    geolocation: { watchPosition, clearWatch, getCurrentPosition: vi.fn() } as unknown as Geolocation,
+    geolocation:
+      opts.geolocation === false
+        ? undefined
+        : ({ watchPosition, clearWatch, getCurrentPosition: vi.fn() } as unknown as Geolocation),
     createMapView,
     storage,
     now: () => new Date(Date.now()),
-    isOnline: () => opts.online ?? true,
+    isOnline: () => online,
     win,
     doc,
     platform: 'other' as const,
@@ -218,6 +232,18 @@ export function restart(h: Harness, opts: Omit<SetupOptions, 'storage'> = {}): H
   return setup({ seedArea: false, ...opts, storage: h.storage });
 }
 
+/** Hides the app (another tab or app is in front) or shows it again. */
+export function setVisible(h: Harness, visible: boolean): void {
+  h.doc.visibilityState = visible ? 'visible' : 'hidden';
+  h.doc.dispatchEvent(new Event('visibilitychange'));
+}
+
+/** Hides the app and shows it again. */
+export function returnToApp(h: Harness): void {
+  setVisible(h, false);
+  setVisible(h, true);
+}
+
 export const rows = (h: Harness) => Array.from(h.root.querySelectorAll('.station-row'));
 export const banner = (h: Harness) => h.root.querySelector('.banner') as HTMLElement;
 export const btn = (h: Harness, text: string) =>
@@ -230,7 +256,9 @@ export const seedCache = (storage: MemoryStorage, stations: Station[] = [stA, st
 };
 export const cachedWhen = () => formatWhen(SOURCE_DATE, new Date(Date.now()), CANARY_TZ);
 
-// ---- area dialog ----
+// ---- area ----
+/** The name on the area button, without the pin before it. */
+export const areaLabel = (h: Harness) => h.root.querySelector('.area-btn__label')!.textContent;
 export const areaDialog = (h: Harness) => h.root.querySelector<HTMLDialogElement>('dialog.area-picker');
 export const isAreaDialogOpen = (h: Harness) => areaDialog(h)?.hasAttribute('open') ?? false;
 

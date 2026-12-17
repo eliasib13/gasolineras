@@ -4,7 +4,7 @@ import { PREFS_KEY } from './state/preferences';
 import { CACHE_KEY, loadCachedStations } from './state/stationCache';
 import { S } from './ui/strings';
 import {
-  areaDialog, banner, btn, byLabel, chooseArea, fetchError, flush, isAreaDialogOpen, lastMarkers, memoryStorage,
+  areaDialog, areaLabel, banner, btn, byLabel, chooseArea, fetchError, flush, isAreaDialogOpen, lastMarkers, memoryStorage,
   pendingFetch, restart, result, rows, seedCache, setup, SOURCE_DATE, stA, stB, stC, useAppHarness,
   type FetchStations, type Harness, type MemoryStorage,
 } from './test/appHarness';
@@ -34,7 +34,6 @@ const ids = (h: Harness) => state(h).stations.map((s) => s.id);
 const brands = (h: Harness) => rows(h).map((r) => r.querySelector('.station-row__brand')!.textContent);
 const listText = (h: Harness) => h.root.querySelector('.list-state')?.textContent ?? '';
 const areaButton = (h: Harness) => h.root.querySelector('.area-btn') as HTMLButtonElement;
-const areaLabel = (h: Harness) => h.root.querySelector('.area-btn__label')!.textContent;
 const searchInput = (h: Harness) => h.root.querySelector('.list-search__input') as HTMLInputElement;
 const requestedAreas = (h: Harness) => h.fetchStations.mock.calls.map((c) => c[0]);
 const storedPrefs = (storage: MemoryStorage) =>
@@ -323,7 +322,7 @@ describe('changing area', () => {
     expect(isAreaDialogOpen(h)).toBe(true);
     const current = Array.from(areaDialog(h)!.querySelectorAll('[aria-current="true"]'));
     expect(current.map((b) => b.textContent)).toEqual(['Madrid']);
-    expect(areaDialog(h)!.querySelector('.area-auto')).toBeNull(); // no automatic mode in release 1
+    expect(areaDialog(h)!.querySelector('.area-auto')?.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('choosing the current area only saves the mode', async () => {
@@ -567,6 +566,12 @@ describe('start-up', () => {
 describe('new user', () => {
   const newUser = (opts: { prepare?: (st: MemoryStorage) => void; storage?: MemoryStorage } = {}) =>
     setup({ fetch: byArea, seedArea: false, ...opts });
+  /** Without permission the app cannot find the area, so the list opens by itself. */
+  const deniedUser = (opts: Parameters<typeof newUser>[0] = {}) => {
+    const h = newUser(opts);
+    h.geo.error(1);
+    return h;
+  };
   const cancel = (h: Harness) => {
     // What the browser does on Escape: the event, then the dialog closes itself.
     areaDialog(h)!.dispatchEvent(new Event('cancel', { cancelable: true }));
@@ -577,8 +582,8 @@ describe('new user', () => {
     ['empty storage', () => {}],
     ['only a map style', (st) => st.map.set(MAP_STYLE_KEY, 'osm')],
     ['preferences saved before choosing', seedPrefs({ fuel: 'g95', sortBy: 'price', areaMode: 'auto' })],
-  ])('with %s: the list of areas opens over a map of Spain and nothing is requested', async (_name, prepare) => {
-    const h = newUser({ prepare });
+  ])('with %s and no location permission: the list of areas opens over a map of Spain and nothing is requested', async (_name, prepare) => {
+    const h = deniedUser({ prepare });
     expect(state(h).area).toBeNull();
     expect(isAreaDialogOpen(h)).toBe(true);
     expect(mapOpts(h)?.bounds ?? SPAIN_BOUNDS).toEqual(SPAIN_BOUNDS);
@@ -591,7 +596,6 @@ describe('new user', () => {
     expect(h.fetchStations).not.toHaveBeenCalled();
     expect(state(h)).toMatchObject({ refreshing: false, lastError: null, stations: [] });
     expect(byLabel(h, S.refresh).disabled).toBe(true);
-    h.geo.success(40.4, -3.7);
     expect(h.map.focus).not.toHaveBeenCalled();
   });
 
@@ -610,7 +614,7 @@ describe('new user', () => {
     ['the close button', (h) => (areaDialog(h)!.querySelector('.area-picker-close') as HTMLButtonElement).click()],
     ['Escape', cancel],
   ])('%s closes the list, it stays closed, and both buttons open it again', async (_name, close) => {
-    const h = newUser();
+    const h = deniedUser();
     expect(isAreaDialogOpen(h)).toBe(true);
     const search = areaDialog(h)!.querySelector('.area-search') as HTMLInputElement;
     search.value = 'gerona';
@@ -620,7 +624,7 @@ describe('new user', () => {
     h.app.store.setState({ online: false, now: new Date(Date.now() + 30_000) });
     expect(isAreaDialogOpen(h)).toBe(false);
     expect(listText(h)).toContain(S.chooseAreaHelp);
-    expect(listText(h)).not.toContain(S.locationPending); // release 1 does not look for the area
+    expect(listText(h)).not.toContain(S.locationPending); // the location is denied, so nothing is searching
 
     (h.root.querySelector('.choose-area-btn') as HTMLButtonElement).click();
     expect(isAreaDialogOpen(h)).toBe(true);
@@ -634,12 +638,13 @@ describe('new user', () => {
   });
 
   it('a setting changed before choosing an area is kept, and the next visit still asks for an area', () => {
-    const first = newUser({ storage: memoryStorage() });
+    const first = deniedUser({ storage: memoryStorage() });
     expect(isAreaDialogOpen(first)).toBe(true);
     btn(first, S.scopeFavorites).click();
     expect(storedPrefs(first.storage)).toMatchObject({ scope: 'favorites', areaMode: 'auto' });
     expect(storedPrefs(first.storage)).not.toHaveProperty('area');
     const second = restart(first);
+    second.geo.error(1);
     expect(state(second)).toMatchObject({ area: null, scope: 'favorites' });
     expect(isAreaDialogOpen(second)).toBe(true);
   });
