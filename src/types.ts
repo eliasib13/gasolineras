@@ -1,3 +1,5 @@
+import type { AreaId, AreaMode } from './data/areas';
+
 export type FuelId =
   | 'g95' | 'diesel' | 'g98' | 'dieselPremium' | 'dieselRenewable'
   | 'lpg' | 'g95Premium' | 'cng' | 'adblue';
@@ -44,6 +46,8 @@ export interface AppState {
   sortBy: SortBy;                        // user preference; see selectors.effectiveSort
   scope: ListScope;                      // user preference: all stations or favorites only
   favorites: string[];                   // favorited station ids (IDEESS); persisted separately
+  area: AreaId | null;                  // null only before a new user has chosen
+  areaMode: AreaMode;
   geo: GeoState;
   selectedId: string | null;
   sheet: SheetSnap;

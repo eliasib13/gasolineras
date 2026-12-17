@@ -89,12 +89,12 @@ export function parseMitecoDate(s: unknown): Date | null {
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
-export function formatClock(date: Date, timeZone: string = CANARY_TZ): string {
+export function formatClock(date: Date, timeZone: string): string {
   const p = zonedParts(date, timeZone);
   return `${pad(p.hour)}:${pad(p.minute)}`;
 }
 
-export function formatWhen(date: Date, now: Date, timeZone: string = CANARY_TZ): string {
+export function formatWhen(date: Date, now: Date, timeZone: string): string {
   const a = zonedParts(date, timeZone);
   const b = zonedParts(now, timeZone);
   if (a.year === b.year && a.month === b.month && a.day === b.day) return formatClock(date, timeZone);

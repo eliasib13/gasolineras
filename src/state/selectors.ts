@@ -1,4 +1,5 @@
 import { FUELS } from '../fuels';
+import { timeZoneOf } from '../data/areas';
 import { haversineKm } from '../domain/geo';
 import { openStatus } from '../domain/hours';
 import { makeTierFn, sortItems } from '../domain/ranking';
@@ -47,7 +48,7 @@ export function listItems(s: AppState): StationListItem[] {
     distanceKm: pos ? haversineKm(pos, { lat: station.lat, lon: station.lon }) : null,
     tier: tierOf(price),
     isCheapest: price === min,
-    openState: openStatus(station.hours, s.now),
+    openState: openStatus(station.hours, s.now, timeZoneOf(s.area)),
     favorite: favs.has(station.id),
   }));
   return sortItems(items, effectiveSort(s));

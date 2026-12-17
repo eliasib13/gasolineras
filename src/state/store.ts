@@ -1,4 +1,5 @@
 import { DEFAULT_FUEL } from '../fuels';
+import type { AreaId, AreaMode } from '../data/areas';
 import type { AppState, FuelId, ListScope, SortBy } from '../types';
 
 export interface Store<S> {
@@ -30,7 +31,7 @@ export function createStore<S extends object>(initial: S): Store<S> {
 }
 
 export function initialState(
-  prefs: { fuel?: FuelId; sortBy?: SortBy; scope?: ListScope },
+  prefs: { fuel?: FuelId; sortBy?: SortBy; scope?: ListScope; area?: AreaId | null; areaMode?: AreaMode },
   now: Date,
   online: boolean,
   favorites: string[] = [],
@@ -48,6 +49,8 @@ export function initialState(
     sortBy: prefs.sortBy ?? 'distance',
     scope: prefs.scope ?? 'all',
     favorites,
+    area: prefs.area ?? null,
+    areaMode: prefs.areaMode ?? 'auto',
     geo: { status: 'pending', position: null, accuracyM: null },
     selectedId: null,
     sheet: 'peek',
