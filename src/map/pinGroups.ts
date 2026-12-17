@@ -64,9 +64,10 @@ function groupInfo(cluster: L.MarkerCluster): GroupInfo {
 }
 
 function createGroupIcon(cluster: L.MarkerCluster): L.DivIcon {
-  const { tier, cheapest } = groupInfo(cluster);
+  const { tier, price, cheapest } = groupInfo(cluster);
   return L.divIcon({
-    html: String(cluster.getChildCount()),
+    html: `<span class="pin-group__count">${cluster.getChildCount()}</span>` +
+      `<span class="pin-group__price" aria-hidden="true">${price}</span>`,
     className: `pin-group pin-group--${tier}${cheapest ? ' pin-group--cheapest' : ''}`,
     iconSize: [GROUP_SIZE_PX, GROUP_SIZE_PX],
   });
