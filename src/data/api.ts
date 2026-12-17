@@ -1,9 +1,13 @@
 import type { FetchErrorKind, StationsResult } from '../types';
 import { parseResponse } from './parse';
-import { filterTenerife } from './tenerife';
+import { areaById, stationsInArea, type AreaId } from './areas';
 
-export const MITECO_URL =
-  'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/38';
+const BASE_URL =
+  'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/';
+
+export function stationsUrl(area: AreaId): string {
+  return `${BASE_URL}${areaById(area).provinceId}`;
+}
 
 export class FetchError extends Error {
   override name = 'FetchError';
@@ -24,9 +28,9 @@ export interface FetchOptions {
   signal?: AbortSignal;
 }
 
-export async function fetchStations(opts: FetchOptions = {}): Promise<StationsResult> {
+export async function fetchStations(area: AreaId, opts: FetchOptions = {}): Promise<StationsResult> {
   const fetchImpl = opts.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
-  const timeoutMs = opts.timeoutMs ?? 20000;
+  const timeoutMs = opts.timeoutMs ?? 30000;
   const isOnline = opts.isOnline ?? (() => typeof navigator === 'undefined' || navigator.onLine !== false);
   const now = opts.now ?? (() => new Date());
 
@@ -48,7 +52,7 @@ export async function fetchStations(opts: FetchOptions = {}): Promise<StationsRe
   try {
     let res: Response;
     try {
-      res = await fetchImpl(MITECO_URL, {
+      res = await fetchImpl(stationsUrl(area), {
         headers: { Accept: 'application/json' },
         cache: 'no-store',
         signal: controller.signal,
@@ -70,8 +74,8 @@ export async function fetchStations(opts: FetchOptions = {}): Promise<StationsRe
       if (external?.aborted) throw new FetchError('network', 'aborted');
       throw new FetchError('invalid', e instanceof Error ? e.message : 'invalid response');
     }
-    const stations = filterTenerife(parsed.stations);
-    if (stations.length === 0) throw new FetchError('invalid', 'no Tenerife stations');
+    const stations = stationsInArea(area, parsed.stations);
+    if (stations.length === 0) throw new FetchError('invalid', `no stations for area ${area}`);
     return { stations, sourceDate: parsed.sourceDate, fetchedAt: now() };
   } finally {
     clearTimeout(timer);
