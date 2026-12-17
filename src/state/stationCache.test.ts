@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { saveCachedStations, loadCachedStations, CACHE_KEY } from './stationCache';
 import type { StorageLike } from './preferences';
 import { parseResponse } from '../data/parse';
-import { filterTenerife } from '../data/tenerife';
+import { stationsInArea } from '../data/areas';
 import { makeStation } from '../test/factories';
 import fixture from '../test/fixtures/province-38.json';
 import type { StationsResult } from '../types';
@@ -38,7 +38,8 @@ function withPayload(payload: unknown) {
 }
 
 const validBase = () => ({
-  v: 1,
+  v: 2,
+  area: 'tenerife',
   sourceDate: '2026-11-23T08:30:00.000Z',
   fetchedAt: '2026-11-23T09:00:00.000Z',
   stations: [makeStation({ id: 'ok' })],
@@ -49,12 +50,13 @@ describe('stationCache', () => {
     expect(CACHE_KEY).toBe('tgp:stations:v1');
   });
 
-  it('round-trips stations and dates', () => {
+  it('round-trips area, stations and dates', () => {
     const { storage } = spyStorage();
     const input = sample();
-    expect(saveCachedStations(storage, input)).toBe(true);
+    expect(saveCachedStations(storage, 'tenerife', input)).toBe(true);
     const out = loadCachedStations(storage);
     expect(out).not.toBeNull();
+    expect(out!.area).toBe('tenerife');
     expect(out!.stations).toEqual(input.stations);
     expect(out!.sourceDate!.getTime()).toBe(input.sourceDate!.getTime());
     expect(out!.fetchedAt.getTime()).toBe(input.fetchedAt.getTime());
@@ -62,17 +64,18 @@ describe('stationCache', () => {
 
   it('round-trips a null sourceDate', () => {
     const { storage } = spyStorage();
-    saveCachedStations(storage, { ...sample(), sourceDate: null });
+    saveCachedStations(storage, 'tenerife', { ...sample(), sourceDate: null });
     expect(loadCachedStations(storage)!.sourceDate).toBeNull();
   });
 
-  it('stores v 1 and ISO date strings under the key', () => {
+  it('stores v 2, the area and ISO date strings under the key', () => {
     const { storage, data } = spyStorage();
     const input = sample();
-    saveCachedStations(storage, input);
+    saveCachedStations(storage, 'tenerife', input);
     expect(storage.setItem).toHaveBeenCalledWith('tgp:stations:v1', expect.any(String));
     const parsed = JSON.parse(data.get('tgp:stations:v1')!);
-    expect(parsed.v).toBe(1);
+    expect(parsed.v).toBe(2);
+    expect(parsed.area).toBe('tenerife');
     expect(parsed.sourceDate).toBe('2026-11-23T08:30:00.000Z');
     expect(parsed.fetchedAt).toBe('2026-11-23T09:00:00.000Z');
     expect(parsed.stations).toEqual(input.stations);
@@ -80,7 +83,7 @@ describe('stationCache', () => {
 
   it('stores a null sourceDate as null', () => {
     const { storage, data } = spyStorage();
-    saveCachedStations(storage, { ...sample(), sourceDate: null });
+    saveCachedStations(storage, 'tenerife', { ...sample(), sourceDate: null });
     expect(JSON.parse(data.get(CACHE_KEY)!).sourceDate).toBeNull();
   });
 
@@ -94,7 +97,9 @@ describe('stationCache', () => {
   const corrupt: Array<[string, () => string]> = [
     ['bad json', () => '{bad json'],
     ['null', () => 'null'],
-    ['wrong version', () => JSON.stringify({ ...validBase(), v: 2 })],
+    ['newer version', () => JSON.stringify({ ...validBase(), v: 3 })],
+    ['version 0', () => JSON.stringify({ ...validBase(), v: 0 })],
+    ['missing version', () => JSON.stringify({ ...validBase(), v: undefined })],
     ['bad fetchedAt', () => JSON.stringify({ ...validBase(), fetchedAt: 'nope' })],
     ['stations not an array', () => JSON.stringify({ ...validBase(), stations: 'x' })],
     [
@@ -204,25 +209,25 @@ describe('stationCache', () => {
   it('setItem throwing QuotaExceededError returns false and keeps the previous value', () => {
     const { storage } = spyStorage();
     const first = sample();
-    expect(saveCachedStations(storage, first)).toBe(true);
+    expect(saveCachedStations(storage, 'tenerife', first)).toBe(true);
     storage.setItem.mockImplementationOnce(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
     const second = { ...sample(), stations: [makeStation({ id: 'zzz' })] };
-    expect(saveCachedStations(storage, second)).toBe(false);
+    expect(saveCachedStations(storage, 'tenerife', second)).toBe(false);
     const out = loadCachedStations(storage);
     expect(out!.stations).toEqual(first.stations);
   });
 
   it('saving to null storage returns false', () => {
-    expect(saveCachedStations(null, sample())).toBe(false);
+    expect(saveCachedStations(null, 'tenerife', sample())).toBe(false);
   });
 
   it('serialises the 212 fixture Tenerife stations under 200000 characters', () => {
-    const stations = filterTenerife(parseResponse(fixture).stations);
+    const stations = stationsInArea('tenerife', parseResponse(fixture).stations);
     expect(stations).toHaveLength(212);
     const { storage, data } = spyStorage();
-    expect(saveCachedStations(storage, { stations, sourceDate: null, fetchedAt: new Date() })).toBe(true);
+    expect(saveCachedStations(storage, 'tenerife', { stations, sourceDate: null, fetchedAt: new Date() })).toBe(true);
     expect(data.get(CACHE_KEY)!.length).toBeLessThan(200000);
   });
 
@@ -272,5 +277,77 @@ describe('stationCache', () => {
       expect(loadCachedStations(storage)).toBeNull();
       expect(storage.removeItem).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('stationCache: areas', () => {
+  const legacy = () => {
+    const { area: _area, ...rest } = validBase();
+    return { ...rest, v: 1 };
+  };
+
+  it('loads a v1 payload as tenerife with its stations and dates', () => {
+    const payload = legacy();
+    const { storage, data } = withPayload(payload);
+    expect(loadCachedStations(storage)).toEqual({
+      area: 'tenerife',
+      stations: payload.stations,
+      sourceDate: new Date('2026-11-23T08:30:00.000Z'),
+      fetchedAt: new Date('2026-11-23T09:00:00.000Z'),
+    });
+    expect(storage.removeItem).not.toHaveBeenCalled();
+    expect(data.has(CACHE_KEY)).toBe(true);
+  });
+
+  it('a corrupt v1 payload is still removed and returns null', () => {
+    const { storage, data } = withPayload({ ...legacy(), stations: [] });
+    expect(loadCachedStations(storage)).toBeNull();
+    expect(data.has(CACHE_KEY)).toBe(false);
+  });
+
+  it.each(['28', 'la-palma', 'mallorca'] as const)('round-trips area %s in a v2 payload', (area) => {
+    const { storage, data } = spyStorage();
+    const input = sample();
+    expect(saveCachedStations(storage, area, input)).toBe(true);
+    const parsed = JSON.parse(data.get(CACHE_KEY)!);
+    expect(parsed.v).toBe(2);
+    expect(parsed.area).toBe(area);
+    expect(loadCachedStations(storage)).toEqual({ area, ...input });
+  });
+
+  it.each([['38'], ['atlantis'], [''], [28], [null], [undefined]])(
+    'removes a v2 payload with the unknown or missing area %j and returns null',
+    (area) => {
+      // Control: the same payload with a known area loads.
+      expect(loadCachedStations(withPayload(validBase()).storage)?.area).toBe('tenerife');
+      // JSON.stringify leaves out undefined, which gives the missing-area case.
+      const { storage, data } = withPayload({ ...validBase(), area });
+      expect(loadCachedStations(storage)).toBeNull();
+      expect(storage.removeItem).toHaveBeenCalledWith(CACHE_KEY);
+      expect(data.has(CACHE_KEY)).toBe(false);
+    },
+  );
+
+  it('saving a second area replaces the first under the same key', () => {
+    const { storage, data } = spyStorage();
+    const second: StationsResult = { ...sample(), stations: [makeStation({ id: 'madrid-1' })] };
+    expect(saveCachedStations(storage, 'tenerife', sample())).toBe(true);
+    expect(saveCachedStations(storage, '28', second)).toBe(true);
+    expect([...data.keys()]).toEqual([CACHE_KEY]);
+    const out = loadCachedStations(storage)!;
+    expect(out.area).toBe('28');
+    expect(out.stations.map((s) => s.id)).toEqual(['madrid-1']);
+  });
+
+  it('a quota error while saving another area keeps the previous area and stations', () => {
+    const { storage } = spyStorage();
+    const first = sample();
+    expect(saveCachedStations(storage, 'la-gomera', first)).toBe(true);
+    storage.setItem.mockImplementationOnce(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const second: StationsResult = { ...sample(), stations: [makeStation({ id: 'madrid-1' })] };
+    expect(saveCachedStations(storage, '28', second)).toBe(false);
+    expect(loadCachedStations(storage)).toEqual({ area: 'la-gomera', ...first });
   });
 });

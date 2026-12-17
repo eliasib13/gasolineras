@@ -24,9 +24,19 @@ describe('preferences', () => {
 
   it('round-trips save then load', () => {
     const st = memoryStorage();
-    savePrefs(st, { fuel: 'diesel', sortBy: 'price' });
-    expect(JSON.parse(st.data.get('tgp:prefs:v1')!)).toEqual({ fuel: 'diesel', sortBy: 'price' });
-    expect(loadPrefs(st)).toEqual({ fuel: 'diesel', sortBy: 'price' });
+    savePrefs(st, { fuel: 'diesel', sortBy: 'price', area: '28', areaMode: 'fixed' });
+    expect(JSON.parse(st.data.get('tgp:prefs:v1')!)).toEqual({
+      fuel: 'diesel',
+      sortBy: 'price',
+      area: '28',
+      areaMode: 'fixed',
+    });
+    expect(loadPrefs(st)).toEqual({
+      fuel: 'diesel',
+      sortBy: 'price',
+      area: '28',
+      areaMode: 'fixed',
+    });
   });
 
   it('loadPrefs returns {} for null storage', () => {
@@ -74,9 +84,9 @@ describe('preferences', () => {
       }),
       removeItem: vi.fn(),
     };
-    expect(() => savePrefs(st, { fuel: 'g95', sortBy: 'distance' })).not.toThrow();
+    expect(() => savePrefs(st, { fuel: 'g95', sortBy: 'distance', area: 'tenerife', areaMode: 'auto' })).not.toThrow();
     expect(st.setItem).toHaveBeenCalled();
-    expect(() => savePrefs(null, { fuel: 'g95', sortBy: 'distance' })).not.toThrow();
+    expect(() => savePrefs(null, { fuel: 'g95', sortBy: 'distance', area: 'tenerife', areaMode: 'auto' })).not.toThrow();
   });
 });
 
@@ -126,20 +136,91 @@ describe('preferences: list scope', () => {
 
   it('savePrefs with scope persists it and loadPrefs round-trips it', () => {
     const st = memoryStorage();
-    savePrefs(st, { fuel: 'g95', sortBy: 'distance', scope: 'favorites' });
+    savePrefs(st, { fuel: 'g95', sortBy: 'distance', scope: 'favorites', area: 'tenerife', areaMode: 'auto' });
     expect(JSON.parse(st.data.get('tgp:prefs:v1')!)).toEqual({
       fuel: 'g95',
       sortBy: 'distance',
       scope: 'favorites',
+      area: 'tenerife',
+      areaMode: 'auto',
     });
-    expect(loadPrefs(st)).toEqual({ fuel: 'g95', sortBy: 'distance', scope: 'favorites' });
+    expect(loadPrefs(st)).toEqual({
+      fuel: 'g95',
+      sortBy: 'distance',
+      scope: 'favorites',
+      area: 'tenerife',
+      areaMode: 'auto',
+    });
   });
 
   it('savePrefs without scope writes no scope key', () => {
     const st = memoryStorage();
-    savePrefs(st, { fuel: 'g95', sortBy: 'distance' });
+    savePrefs(st, { fuel: 'g95', sortBy: 'distance', area: 'tenerife', areaMode: 'auto' });
     const raw = JSON.parse(st.data.get('tgp:prefs:v1')!);
     expect('scope' in raw).toBe(false);
-    expect(raw).toEqual({ fuel: 'g95', sortBy: 'distance' });
+    expect(raw).toEqual({ fuel: 'g95', sortBy: 'distance', area: 'tenerife', areaMode: 'auto' });
+  });
+});
+
+describe('preferences: area', () => {
+  const load = (blob: unknown) => loadPrefs(memoryStorage({ 'tgp:prefs:v1': JSON.stringify(blob) }));
+
+  it.each([
+    ['28', 'fixed'],
+    ['la-palma', 'auto'],
+  ] as const)('round-trips area %s with mode %s', (area, areaMode) => {
+    const st = memoryStorage();
+    savePrefs(st, { fuel: 'g95', sortBy: 'price', scope: 'all', area, areaMode });
+    expect(JSON.parse(st.data.get('tgp:prefs:v1')!)).toEqual({
+      fuel: 'g95',
+      sortBy: 'price',
+      scope: 'all',
+      area,
+      areaMode,
+    });
+    expect(loadPrefs(st)).toEqual({ fuel: 'g95', sortBy: 'price', scope: 'all', area, areaMode });
+  });
+
+  it('a null area is omitted while the mode is still written', () => {
+    const st = memoryStorage();
+    savePrefs(st, { fuel: 'g95', sortBy: 'distance', area: null, areaMode: 'auto' });
+    const raw = JSON.parse(st.data.get('tgp:prefs:v1')!);
+    expect(raw).toEqual({ fuel: 'g95', sortBy: 'distance', areaMode: 'auto' });
+    expect('area' in raw).toBe(false);
+    const out = loadPrefs(st);
+    expect(out).toEqual({ fuel: 'g95', sortBy: 'distance', areaMode: 'auto' });
+    expect('area' in out).toBe(false);
+  });
+
+  it.each([['38'], ['atlantis'], [''], [28], [null], [['28']]])(
+    'drops the unknown area %j and keeps the other fields',
+    (area) => {
+      const out = load({ fuel: 'g98', sortBy: 'price', scope: 'favorites', area, areaMode: 'fixed' });
+      expect(out).toEqual({ fuel: 'g98', sortBy: 'price', scope: 'favorites', areaMode: 'fixed' });
+      expect('area' in out).toBe(false);
+    },
+  );
+
+  it.each([['manual'], [''], [1], [null], [true]])(
+    'drops the unknown areaMode %j and keeps the other fields',
+    (areaMode) => {
+      const out = load({ fuel: 'g98', sortBy: 'price', scope: 'favorites', area: 'menorca', areaMode });
+      expect(out).toEqual({ fuel: 'g98', sortBy: 'price', scope: 'favorites', area: 'menorca' });
+      expect('areaMode' in out).toBe(false);
+    },
+  );
+
+  it('keeps the area and mode when the older fields are invalid', () => {
+    expect(load({ fuel: 'kerosene', sortBy: 'speed', scope: 'x', area: '28', areaMode: 'auto' })).toEqual({
+      area: '28',
+      areaMode: 'auto',
+    });
+  });
+
+  it('an old blob without area fields still loads and has no area keys', () => {
+    const out = load({ fuel: 'diesel', sortBy: 'price', scope: 'all' });
+    expect(out).toEqual({ fuel: 'diesel', sortBy: 'price', scope: 'all' });
+    expect('area' in out).toBe(false);
+    expect('areaMode' in out).toBe(false);
   });
 });
