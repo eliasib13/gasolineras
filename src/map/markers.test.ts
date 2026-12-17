@@ -3,7 +3,7 @@ import { createMarkerElement } from './markers';
 import type { MarkerViewModel } from '../types';
 
 function vm(over: Partial<MarkerViewModel> = {}): MarkerViewModel {
-  return { id: 'a', lat: 28.1, lon: -16.7, label: '1,529', tier: 't1', selected: false, cheapest: true, ...over };
+  return { id: 'a', lat: 28.1, lon: -16.7, label: '1,529', tier: 't1', price: 1.529, selected: false, cheapest: true, ...over };
 }
 
 describe('createMarkerElement', () => {
@@ -50,5 +50,11 @@ describe('createMarkerElement', () => {
     expect(el.querySelector('img')).toBeNull();
     expect(el.children.length).toBe(0);
     expect(el.textContent).toBe(label);
+  });
+
+  it('renders the label, not the price, whatever the view model price is', () => {
+    const el = createMarkerElement(vm({ label: '1,529', price: 1.999 }));
+    expect(el.textContent).toBe('1,529');
+    expect(el.getAttribute('aria-label')).toBe('1,529 €/L');
   });
 });

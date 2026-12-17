@@ -122,17 +122,34 @@ describe('old tier names', () => {
 
 describe('pin group tokens', () => {
   const hex = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+  const ruleBody = (css: string, selector: string): string => {
+    const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`${esc}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  };
+  const decl = (body: string, prop: string): string | undefined =>
+    new RegExp(`(?<![-\\w])${prop}\\s*:\\s*([^;]+)`).exec(body)?.[1]?.trim();
 
-  it.each(['--group-bg', '--group-fg', '--group-coin-bg', '--group-coin-fg'])('defines %s as a hex colour', (name) => {
+  it.each(['--group-coin-bg', '--group-coin-fg', '--group-ring'])('defines %s as a hex colour', (name) => {
     expect(token(name)).toMatch(hex);
   });
 
-  it('--group-fg on --group-bg is at least 4.5:1', () => {
-    const bg = token('--group-bg');
-    const fg = token('--group-fg');
-    expect(bg).toBeDefined();
-    expect(fg).toBeDefined();
-    expect(contrast(fg!, bg!)).toBeGreaterThanOrEqual(4.5);
+  it('removes --group-bg and --group-fg from tokens.css and map.css', () => {
+    for (const css of [tokensCss, mapCss]) {
+      expect(css).not.toMatch(/--group-bg/);
+      expect(css).not.toMatch(/--group-fg/);
+    }
+  });
+
+  it.each(tiers)('.pin-group--t%i uses its own tier background and text tokens', (n) => {
+    const body = ruleBody(mapCss, `.pin-group--t${n}`);
+    expect(body).not.toBe('');
+    expect(body.replace(/\s+/g, '')).toContain(`background:var(--tier-${n}-bg)`);
+    expect(decl(body, 'color')?.replace(/\s+/g, '')).toBe(`var(--tier-${n}-fg)`);
+    for (const other of tiers.filter((t) => t !== n)) expect(body).not.toContain(`--tier-${other}-`);
+  });
+
+  it.each(tiers)('the number on a tier %i group is at least 4.5:1', (n) => {
+    expect(contrast(token(`--tier-${n}-fg`)!, token(`--tier-${n}-bg`)!)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('--group-coin-fg on --group-coin-bg is at least 4.5:1', () => {
@@ -143,19 +160,35 @@ describe('pin group tokens', () => {
     expect(contrast(fg!, bg!)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('--group-bg differs from the five tier backgrounds', () => {
-    const g = token('--group-bg');
-    expect(g).toBeDefined();
-    const gl = parseHex(g!).join(',');
-    for (const n of tiers) {
-      expect(gl).not.toBe(parseHex(token(`--tier-${n}-bg`)!).join(','));
-    }
+  it.each(tiers)('on a tier %i group the badge face or its ring stands out at least 3:1', (n) => {
+    const tier = token(`--tier-${n}-bg`)!;
+    const face = contrast(token('--group-coin-bg')!, tier);
+    const ring = contrast(token('--group-coin-fg')!, tier);
+    expect(Math.max(face, ring)).toBeGreaterThanOrEqual(3);
   });
 
-  it('--group-bg is near-grey: red, green and blue within 32 of each other', () => {
-    const g = token('--group-bg');
-    expect(g).toBeDefined();
-    const ch = parseHex(g!);
-    expect(Math.max(...ch) - Math.min(...ch)).toBeLessThanOrEqual(32);
+  it('--group-ring on white is at least 3:1', () => {
+    const ring = token('--group-ring');
+    expect(ring).toBeDefined();
+    expect(contrast(ring!, '#ffffff')).toBeGreaterThanOrEqual(3);
+  });
+
+  it('.pin-group puts --group-ring in a 1.5px box-shadow outside the white border, before the drop shadow', () => {
+    const shadow = decl(ruleBody(mapCss, '.pin-group'), 'box-shadow');
+    expect(shadow).toBeDefined();
+    expect(shadow).toMatch(/^0 0 0 1\.5px var\(--group-ring\)\s*,/);
+    expect(shadow!.split(',').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('.pin-group keeps its white border', () => {
+    expect(decl(ruleBody(mapCss, '.pin-group'), 'border')).toMatch(/#fff/i);
+  });
+
+  it('the badge ring uses --group-coin-fg and no longer white', () => {
+    const body = ruleBody(mapCss, '.pin-group--cheapest::after');
+    const shadow = decl(body, 'box-shadow');
+    expect(shadow).toBeDefined();
+    expect(shadow).toMatch(/0 0 0 1\.5px var\(--group-coin-fg\)/);
+    expect(shadow).not.toMatch(/#fff/i);
   });
 });
