@@ -7,6 +7,8 @@
   --tier-3-bg: #f6d32d; --tier-3-fg: #1f1a00;
   --tier-4-bg: #f08a24; --tier-4-fg: #1f1000;
   --tier-5-bg: #c5221f; --tier-5-fg: #ffffff;
+  --group-bg: #2b3440; --group-fg: #ffffff;
+  --group-coin-bg: #f5c842; --group-coin-fg: #5c3d00;
   --c-user: #1a73e8;
   --radius: 12px; --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
   --touch: 44px;                       /* minimum touch target */
