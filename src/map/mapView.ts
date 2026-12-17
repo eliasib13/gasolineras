@@ -2,17 +2,20 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import './map.css';
 import type { LatLon, MarkerViewModel } from '../types';
-import { TENERIFE_BOUNDS } from '../data/tenerife';
+import type { Bounds } from '../domain/geo';
+import { SPAIN_BOUNDS } from '../data/areas';
 import { createMarkerElement } from './markers';
+import { createPinGroups } from './pinGroups';
 import type { StorageLike } from '../state/preferences';
 import { S } from '../ui/strings';
 import { OSM_ATTRIBUTION, getTileStyles, loadTileStyleId, saveTileStyleId, isTileStyleId } from './tileStyles';
 
 export interface MapView {
-  setStations(markers: MarkerViewModel[]): void;
+  /** With `grouped`, pins without clear space between them are grouped, except the selected one. */
+  setStations(markers: MarkerViewModel[], grouped?: boolean): void;
   setUserPosition(pos: LatLon | null, accuracyM: number | null): void;
   focus(pos: LatLon, zoom?: number): void;
-  fitTenerife(): void;
+  fitArea(bounds: Bounds): void;
   onMarkerClick(cb: (id: string) => void): void;
   invalidateSize(): void;
   destroy(): void;
@@ -24,7 +27,14 @@ const USER_COLOR = '#1a73e8';
 
 export function createMapView(
   container: HTMLElement,
-  opts?: { tileUrl?: string; animate?: boolean; bottomInset?: () => number; storage?: StorageLike | null; cartoKey?: string | null },
+  opts?: {
+    tileUrl?: string;
+    animate?: boolean;
+    bottomInset?: () => number;
+    storage?: StorageLike | null;
+    cartoKey?: string | null;
+    bounds?: Bounds;
+  },
 ): MapView {
   const animate = opts?.animate ?? true;
   const map = L.map(container, { zoomControl: false, attributionControl: true, tap: true } as L.MapOptions);
@@ -56,7 +66,8 @@ export function createMapView(
       });
     }
   }
-  const group = L.layerGroup().addTo(map);
+  const pins = L.layerGroup().addTo(map);
+  let groups: L.MarkerClusterGroup | null = null;
   let clickCb: ((id: string) => void) | null = null;
   let dot: L.CircleMarker | null = null;
   let ring: L.Circle | null = null;
@@ -66,32 +77,49 @@ export function createMapView(
     return Number.isFinite(v) && v > 0 ? v : 0;
   }
 
-  function fitTenerife(): void {
+  function fitArea(bounds: Bounds): void {
     map.fitBounds(
-      [[TENERIFE_BOUNDS.south, TENERIFE_BOUNDS.west], [TENERIFE_BOUNDS.north, TENERIFE_BOUNDS.east]],
+      [[bounds.south, bounds.west], [bounds.north, bounds.east]],
       { paddingTopLeft: [16, 16], paddingBottomRight: [16, 16 + inset()], animate },
     );
   }
-  fitTenerife();
+  fitArea(opts?.bounds ?? SPAIN_BOUNDS);
+
+  function createPin(vm: MarkerViewModel): L.Marker {
+    const marker = L.marker([vm.lat, vm.lon], {
+      icon: L.divIcon({
+        html: createMarkerElement(vm),
+        className: 'price-pin-wrap',
+        iconSize: undefined,
+        iconAnchor: [24, 14],
+      }),
+      keyboard: true,
+      title: vm.label,
+      riseOnHover: true,
+      zIndexOffset: vm.selected ? 1000 : vm.cheapest ? 500 : 0,
+      cheapest: vm.cheapest,
+    });
+    marker.on('click', () => clickCb?.(vm.id));
+    // Leaflet 1.9 does not turn Enter into a click.
+    marker.on('keypress', (e: L.LeafletKeyboardEvent) => {
+      if (e.originalEvent.key === 'Enter') clickCb?.(vm.id);
+    });
+    return marker;
+  }
 
   return {
-    setStations(markers) {
-      group.clearLayers();
+    setStations(markers, grouped = false) {
+      pins.clearLayers();
+      groups?.clearLayers();
+      const toGroup: L.Marker[] = [];
       for (const vm of markers) {
-        const marker = L.marker([vm.lat, vm.lon], {
-          icon: L.divIcon({
-            html: createMarkerElement(vm),
-            className: 'price-pin-wrap',
-            iconSize: undefined,
-            iconAnchor: [24, 14],
-          }),
-          keyboard: true,
-          title: vm.label,
-          riseOnHover: true,
-          zIndexOffset: vm.selected ? 1000 : vm.cheapest ? 500 : 0,
-        });
-        marker.on('click', () => clickCb?.(vm.id));
-        group.addLayer(marker);
+        const marker = createPin(vm);
+        if (grouped && !vm.selected) toGroup.push(marker);
+        else pins.addLayer(marker);
+      }
+      if (toGroup.length > 0) {
+        groups ??= createPinGroups({ animate, bottomInset: inset }).addTo(map);
+        groups.addLayers(toGroup);
       }
     },
     setUserPosition(pos, accuracyM) {
@@ -131,7 +159,7 @@ export function createMapView(
       // Without animation, reset avoids Leaflet's whole-pixel pan rounding.
       map.setView(center, zoom, off > 0 && !animate ? ({ animate, reset: true } as L.ZoomPanOptions) : { animate });
     },
-    fitTenerife,
+    fitArea,
     onMarkerClick(cb) {
       clickCb = cb;
     },
