@@ -14,7 +14,35 @@ export interface StationListProps {
   geoStatus: GeoStatus;
   query: string;
   scope: ListScope;
-  favoriteCount: number;
+  favoriteTotal: number;
+  favoriteInArea: number;     // favourites among the loaded stations
+  areaName: string | null;    // null when no area is chosen
+  locating: boolean;
+}
+
+// Every displayed value of a row: the row is rebuilt only when this changes.
+function rowKey(item: StationListItem): string {
+  const s = item.station;
+  return JSON.stringify([
+    s.brand,
+    s.address,
+    s.municipality,
+    formatPrice(item.price),
+    item.distanceKm !== null ? formatDistance(item.distanceKm) : null,
+    item.tier,
+    item.isCheapest,
+    item.openState,
+    item.favorite,
+  ]);
+}
+
+function emptyMessage(p: StationListProps, areaName: string): string {
+  const fav = p.scope === 'favorites';
+  if (fav && p.favoriteTotal === 0) return S.noFavorites;
+  if (fav && p.favoriteInArea === 0) return S.noFavoritesInArea(areaName);
+  const q = p.query.trim();
+  if (q !== '') return S.noStationsMatch(q);
+  return fav ? S.noFavoritesForFuel(p.fuel.label) : S.noStationsForFuel(p.fuel.label);
 }
 
 export function createStationList(handlers: {
@@ -25,6 +53,7 @@ export function createStationList(handlers: {
   onSearchFocus(): void;
   onScope(scope: ListScope): void;
   onToggleFavorite(id: string): void;
+  onChooseArea?(): void;
 }): Component<StationListProps> {
   const title = h('h2', { class: 'list-title' });
   const nearest = h('button', { type: 'button', class: 'seg', 'aria-pressed': 'false' }, S.sortNearest);
@@ -70,6 +99,19 @@ export function createStationList(handlers: {
   );
   const el = h('div', { class: 'station-list-wrap' }, header, content);
 
+  const chooseArea = h('button', { type: 'button', class: 'choose-area-btn' }, S.chooseArea);
+  chooseArea.addEventListener('click', () => handlers.onChooseArea?.());
+  const locatingText = h('p', {});
+  const noArea = h('div', { class: 'list-state' }, locatingText, h('p', {}, S.chooseAreaHelp), chooseArea);
+
+  const ul = h('ul', { class: 'station-list' });
+  let rows = new Map<string, { key: string; li: HTMLElement }>();
+
+  // Re-attaching a node drops its focus, so skip it when it is already shown.
+  function show(node: HTMLElement): void {
+    if (content.firstChild !== node) content.replaceChildren(node);
+  }
+
   function row(item: StationListItem): HTMLElement {
     const s = item.station;
     const brand = s.brand || S.unbranded;
@@ -111,6 +153,26 @@ export function createStationList(handlers: {
     return h('li', { class: 'station-item' }, b, star);
   }
 
+  function updateRows(items: StationListItem[]): void {
+    const prevIds = [...rows.keys()];
+    const sameOrder = prevIds.length === items.length && items.every((item, i) => item.station.id === prevIds[i]);
+    const next: typeof rows = new Map();
+    for (const item of items) {
+      const id = item.station.id;
+      const key = rowKey(item);
+      const old = rows.get(id);
+      if (old && old.key === key) {
+        next.set(id, old);
+        continue;
+      }
+      const li = row(item);
+      if (old && sameOrder) old.li.replaceWith(li);
+      next.set(id, { key, li });
+    }
+    rows = next;
+    if (!sameOrder) ul.replaceChildren(...Array.from(next.values(), (r) => r.li));
+  }
+
   function update(p: StationListProps): void {
     if (input.value !== p.query) input.value = p.query;
     clear.hidden = p.query === '';
@@ -123,7 +185,11 @@ export function createStationList(handlers: {
     hint.textContent = p.canSortByDistance ? '' : p.geoStatus === 'pending' ? S.locationPending : S.locationDenied;
     hint.hidden = p.canSortByDistance;
 
-    if (p.status === 'loading') {
+    if (p.areaName === null) {
+      locatingText.textContent = p.locating ? S.locationPending : '';
+      locatingText.hidden = !p.locating;
+      show(noArea);
+    } else if (p.status === 'loading') {
       content.replaceChildren(h('p', { class: 'list-state' }, S.loading));
     } else if (p.status === 'error') {
       const retry = h('button', { type: 'button', class: 'retry-btn' }, S.retry);
@@ -138,21 +204,10 @@ export function createStationList(handlers: {
         ),
       );
     } else if (p.items.length === 0) {
-      const q = p.query.trim();
-      const fav = p.scope === 'favorites';
-      const msg =
-        fav && p.favoriteCount === 0
-          ? S.noFavorites
-          : q !== ''
-            ? S.noStationsMatch(q)
-            : fav
-              ? S.noFavoritesForFuel(p.fuel.label)
-              : S.noStationsForFuel(p.fuel.label);
-      content.replaceChildren(h('p', { class: 'list-state' }, msg));
+      content.replaceChildren(h('p', { class: 'list-state' }, emptyMessage(p, p.areaName)));
     } else {
-      const ul = h('ul', { class: 'station-list' });
-      for (const item of p.items) ul.appendChild(row(item));
-      content.replaceChildren(ul);
+      updateRows(p.items);
+      show(ul);
     }
   }
 
