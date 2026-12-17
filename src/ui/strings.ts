@@ -9,7 +9,6 @@ const ERROR_TEXTS: Record<FetchErrorKind, string> = {
 };
 
 export const S = {
-  appName: 'Gasolineras Tenerife',
   locate: 'Mi ubicación',
   mapStyle: 'Estilo del mapa',
   refresh: 'Actualizar precios',
@@ -55,4 +54,19 @@ export const S = {
   favoriteRemove: 'Quitar de favoritas',
   noFavorites: 'Aún no tienes gasolineras favoritas. Toca ☆ en una gasolinera para guardarla.',
   noFavoritesForFuel: (fuel: string): string => `Ninguna de tus favoritas vende ${fuel}.`,
+  chooseArea: 'Elegir zona',
+  areaButton: (name: string): string => `Zona: ${name}. Cambiar zona`,
+  areaPickerTitle: 'Elige tu zona',
+  areaPickerClose: 'Cerrar',
+  areaSearchLabel: 'Buscar zona',
+  areaSearchPlaceholder: 'Buscar provincia o isla',
+  areaNoMatch: (q: string): string => `Ninguna zona coincide con «${q}».`,
+  chooseAreaHelp: 'Elige una provincia o isla para ver sus precios.',
+  noFavoritesInArea: (name: string): string => `No tienes favoritas en esta zona (${name}).`,
+  pinGroup: (n: number, cheapest: boolean): string =>
+    `${n} gasolineras agrupadas${cheapest ? ', incluye la más barata' : ''}`,
+  areaAuto: 'Automática',
+  areaAutoHelp: 'Cambia sola según tu ubicación.',
+  areaSwitched: (name: string): string => `Estás en ${name}. Zona cambiada.`,
+  autoNeedsLocation: 'Activa la ubicación en los ajustes del navegador para detectar tu zona.',
 } as const;
