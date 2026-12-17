@@ -60,6 +60,7 @@
 .pin-group {
   box-sizing: border-box;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
@@ -69,6 +70,8 @@
   box-shadow: 0 0 0 1.5px var(--group-ring), 0 1px 4px rgba(0, 0, 0, 0.4);
   cursor: pointer;
 }
+.pin-group__count { font: 700 15px/14px var(--font); }
+.pin-group__price { font: 600 11px/11px var(--font); font-variant-numeric: tabular-nums; }
 .pin-group--t1 { color: var(--tier-1-fg); background: var(--tier-1-bg); }
 .pin-group--t2 { color: var(--tier-2-fg); background: var(--tier-2-bg); }
 .pin-group--t3 { color: var(--tier-3-fg); background: var(--tier-3-bg); }
@@ -77,8 +80,8 @@
 .pin-group--cheapest::after {
   content: "\20AC";
   position: absolute;
-  top: -7px;
-  right: -7px;
+  top: -10px;
+  right: -10px;
   display: flex;
   align-items: center;
   justify-content: center;
