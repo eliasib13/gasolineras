@@ -87,12 +87,27 @@ describe('initialState', () => {
       sortBy: 'distance',
       scope: 'all',
       favorites: [],
+      area: null,
+      areaMode: 'auto',
       geo: { status: 'pending', position: null, accuracyM: null },
       selectedId: null,
       sheet: 'peek',
       query: '',
       now,
     });
+  });
+
+  it('defaults area to null and mode to auto', () => {
+    const s = initialState({}, now, true);
+    expect(s.area).toBeNull();
+    expect(s.areaMode).toBe('auto');
+  });
+
+  it('keeps the given area and mode', () => {
+    const s = initialState({ area: '28', areaMode: 'fixed' }, now, true);
+    expect(s.area).toBe('28');
+    expect(s.areaMode).toBe('fixed');
+    expect(initialState({ area: 'tenerife' }, now, true).areaMode).toBe('auto');
   });
 
   it('defaults scope to all and favorites to an empty list', () => {

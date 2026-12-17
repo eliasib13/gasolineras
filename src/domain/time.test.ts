@@ -37,10 +37,10 @@ describe('parseMitecoDate', () => {
 
 describe('formatClock', () => {
   it('uses Canary time in winter', () => {
-    expect(formatClock(new Date('2026-11-23T22:36:13Z'))).toBe('22:36');
+    expect(formatClock(new Date('2026-11-23T22:36:13Z'), CANARY_TZ)).toBe('22:36');
   });
   it('uses Canary time in summer', () => {
-    expect(formatClock(new Date('2026-07-15T10:00:00Z'))).toBe('11:00');
+    expect(formatClock(new Date('2026-07-15T10:00:00Z'), CANARY_TZ)).toBe('11:00');
   });
 });
 
@@ -92,16 +92,16 @@ describe('formatRelative', () => {
 
 describe('formatWhen', () => {
   it('same Canary day shows clock only', () => {
-    expect(formatWhen(new Date('2026-11-23T22:36:13Z'), new Date('2026-11-23T23:50:00Z'))).toBe('22:36');
+    expect(formatWhen(new Date('2026-11-23T22:36:13Z'), new Date('2026-11-23T23:50:00Z'), CANARY_TZ)).toBe('22:36');
   });
   it('different day shows DD/MM HH:mm', () => {
-    expect(formatWhen(new Date('2026-11-23T22:36:13Z'), new Date('2026-11-24T08:00:00Z'))).toBe('23/11 22:36');
+    expect(formatWhen(new Date('2026-11-23T22:36:13Z'), new Date('2026-11-24T08:00:00Z'), CANARY_TZ)).toBe('23/11 22:36');
   });
   it('zero pads in summer time', () => {
-    expect(formatWhen(new Date('2026-07-05T08:05:00Z'), new Date('2026-07-06T10:00:00Z'))).toBe('05/07 09:05');
+    expect(formatWhen(new Date('2026-07-05T08:05:00Z'), new Date('2026-07-06T10:00:00Z'), CANARY_TZ)).toBe('05/07 09:05');
   });
   it('day boundary is Canary, not UTC', () => {
-    expect(formatWhen(new Date('2026-07-05T23:30:00Z'), new Date('2026-07-06T10:00:00Z'))).toBe('00:30');
+    expect(formatWhen(new Date('2026-07-05T23:30:00Z'), new Date('2026-07-06T10:00:00Z'), CANARY_TZ)).toBe('00:30');
   });
 });
 
@@ -164,15 +164,15 @@ describe('zonedParts: weekday for every day', () => {
 describe('formatWhen: same-day requires year, month and day to match', () => {
   const when = new Date('2026-11-23T12:00:00Z');
   it('same day and month, different year shows date and clock', () => {
-    expect(formatWhen(when, new Date('2027-11-23T12:00:00Z'))).toBe('23/11 12:00');
+    expect(formatWhen(when, new Date('2027-11-23T12:00:00Z'), CANARY_TZ)).toBe('23/11 12:00');
   });
   it('same day and year, different month shows date and clock', () => {
-    expect(formatWhen(when, new Date('2026-12-23T12:00:00Z'))).toBe('23/11 12:00');
+    expect(formatWhen(when, new Date('2026-12-23T12:00:00Z'), CANARY_TZ)).toBe('23/11 12:00');
   });
   it('same month and year, different day shows date and clock', () => {
-    expect(formatWhen(when, new Date('2026-11-24T12:00:00Z'))).toBe('23/11 12:00');
+    expect(formatWhen(when, new Date('2026-11-24T12:00:00Z'), CANARY_TZ)).toBe('23/11 12:00');
   });
   it('identical day shows the clock only', () => {
-    expect(formatWhen(when, new Date('2026-11-23T20:00:00Z'))).toBe('12:00');
+    expect(formatWhen(when, new Date('2026-11-23T20:00:00Z'), CANARY_TZ)).toBe('12:00');
   });
 });
