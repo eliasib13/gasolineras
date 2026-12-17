@@ -4,6 +4,16 @@ import { createMapView } from './mapView';
 import type { MapView } from './mapView';
 import type { MarkerViewModel } from '../types';
 import { OSM_ATTRIBUTION } from './tileStyles';
+import { SPAIN_BOUNDS } from '../data/areas';
+
+// Assumed API (src/map/mapView.ts):
+//   fitArea(bounds: Bounds): void           (replaces fitTenerife)
+//   createMapView(container, { bounds?: Bounds, ... })   first view; default SPAIN_BOUNDS
+//   setStations(markers, grouped = false)   grouped: all but the selected pin go to a pin group
+// A group's icon element has class `pin-group` (+ `pin-group--cheapest`) and its count as text.
+// Markers carry `cheapest` in their options. Enter (keydown/keypress) on a pin calls the click callback once.
+const TF = { south: 28.0, west: -16.95, north: 28.6, east: -16.1 };
+const TF_LATLNGS = [[28.0, -16.95], [28.6, -16.1]];
 
 function vm(id: string, over: Partial<MarkerViewModel> = {}): MarkerViewModel {
   return { id, lat: 28.1 + Number(id) * 0.01, lon: -16.7, label: '1,5' + id, tier: 't3', selected: false, cheapest: false, ...over };
@@ -153,20 +163,41 @@ describe('createMapView', () => {
       expect(proj(c.lat, c.lon, 14).y - proj(target.lat, target.lon, 14).y).toBeCloseTo(100, 3);
     });
 
-    it('fitTenerife adds the inset to the bottom-right padding, read at call time', () => {
+    it('fitArea passes the bounds and adds the inset to the bottom-right padding, read at call time', () => {
       let inset = 0;
       const fit = vi.spyOn(L.Map.prototype, 'fitBounds').mockImplementation(function (this: L.Map) { return this; });
       const v = makeInset(() => inset);
-      expect(fit.mock.calls[0]![1]).toEqual({ paddingTopLeft: [16, 16], paddingBottomRight: [16, 16], animate: false });
       inset = 148;
-      v.fitTenerife();
+      v.fitArea(TF);
+      expect(fit.mock.calls[1]![0]).toEqual(TF_LATLNGS);
       expect(fit.mock.calls[1]![1]).toEqual({ paddingTopLeft: [16, 16], paddingBottomRight: [16, 164], animate: false });
+      inset = 0;
+      v.fitArea(SPAIN_BOUNDS);
+      expect(fit.mock.calls[2]![0]).toEqual([[SPAIN_BOUNDS.south, SPAIN_BOUNDS.west], [SPAIN_BOUNDS.north, SPAIN_BOUNDS.east]]);
+      expect(fit.mock.calls[2]![1]).toEqual({ paddingTopLeft: [16, 16], paddingBottomRight: [16, 16], animate: false });
     });
 
-    it.each([['NaN', NaN], ['negative', -20]])('fitTenerife treats %s inset as 0', (_n, val) => {
+    it.each([['NaN', NaN], ['negative', -20]])('fitArea treats %s inset as 0', (_n, val) => {
       const fit = vi.spyOn(L.Map.prototype, 'fitBounds').mockImplementation(function (this: L.Map) { return this; });
-      makeInset(() => val);
-      expect(fit.mock.calls[0]![1]).toEqual({ paddingTopLeft: [16, 16], paddingBottomRight: [16, 16], animate: false });
+      const v = makeInset(() => val);
+      v.fitArea(TF);
+      expect(fit.mock.calls[1]![1]).toEqual({ paddingTopLeft: [16, 16], paddingBottomRight: [16, 16], animate: false });
+    });
+
+    it('the first view uses the bounds option, or Spain without it', () => {
+      const fit = vi.spyOn(L.Map.prototype, 'fitBounds').mockImplementation(function (this: L.Map) { return this; });
+      view = createMapView(div, { animate: false, cartoKey: 'k', bounds: TF });
+      expect(fit.mock.calls[0]![0]).toEqual(TF_LATLNGS);
+      view.destroy();
+      view = createMapView(div, { animate: false, cartoKey: 'k' });
+      expect(fit.mock.calls[1]![0]).toEqual([[SPAIN_BOUNDS.south, SPAIN_BOUNDS.west], [SPAIN_BOUNDS.north, SPAIN_BOUNDS.east]]);
+    });
+
+    it('fitArea moves the real view to the area', () => {
+      const v = makeInset(undefined);
+      v.fitArea(TF);
+      expect(Math.abs(v.getCenter().lat - 28.3)).toBeLessThan(0.05);
+      expect(v.getZoom()).toBeGreaterThan(8);
     });
   });
 
@@ -196,7 +227,7 @@ describe('createMapView', () => {
       expect(sv.mock.calls[0]![0]).toEqual([28.3, -16.5]);
       expect(sv.mock.calls[0]![1]).toBe(15);
       expect(sv.mock.calls[0]![2]).toEqual({ animate: true });
-      view.fitTenerife();
+      view.fitArea(SPAIN_BOUNDS);
       expect(fit.mock.calls[1]![1]).toEqual({ paddingTopLeft: [16, 16], paddingBottomRight: [16, 16], animate: true });
     });
 
@@ -445,6 +476,207 @@ describe('createMapView', () => {
       const control = div.querySelector('.leaflet-bottom.leaflet-right .leaflet-control-layers');
       expect(control).not.toBeNull();
       expect(control!.classList.contains('leaflet-control-layers-expanded')).toBe(false);
+    });
+  });
+});
+
+describe('pins: grouping flag', () => {
+  const NEAR = ['1', '2', '3', '4', '5'];
+  const FAR = vm('50'); // about 0.4 degrees north of the others
+  const groups = () => Array.from(div.querySelectorAll('.pin-group'));
+  const icons = () => div.querySelectorAll('.leaflet-marker-pane .leaflet-marker-icon');
+  const pins = () => div.querySelectorAll('.leaflet-marker-pane .price-pin');
+  const near = (over: Record<string, Partial<MarkerViewModel>> = {}) => NEAR.map((id) => vm(id, over[id] ?? {}));
+
+  let hadMatchMedia: boolean;
+  let originalMatchMedia: unknown;
+  let hadGetAnimations: boolean;
+  let stubbed = false;
+
+  function stubBrowser(): void {
+    const win = window as unknown as { matchMedia?: unknown };
+    hadMatchMedia = 'matchMedia' in win;
+    originalMatchMedia = win.matchMedia;
+    win.matchMedia = (q: string) => ({
+      matches: false, media: q, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+      addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    });
+    const eproto = Element.prototype as unknown as { getAnimations?: unknown };
+    hadGetAnimations = 'getAnimations' in eproto;
+    if (!hadGetAnimations) eproto.getAnimations = () => [];
+    stubbed = true;
+  }
+
+  afterEach(() => {
+    if (!stubbed) return;
+    stubbed = false;
+    if (!hadGetAnimations) delete (Element.prototype as unknown as { getAnimations?: unknown }).getAnimations;
+    const win = window as unknown as { matchMedia?: unknown };
+    if (hadMatchMedia) win.matchMedia = originalMatchMedia;
+    else delete win.matchMedia;
+  });
+
+  function open(): MapView {
+    const v = make();
+    v.focus({ lat: 28.35, lon: -16.7 }, 9);
+    return v;
+  }
+
+  describe('not grouped (default)', () => {
+    it('puts every pin on the map, also overlapping ones, and creates no group, without matchMedia', () => {
+      expect(typeof window.matchMedia).toBe('undefined');
+      const v = open();
+      v.setStations(near());
+      expect(pins().length).toBe(5);
+      expect(groups().length).toBe(0);
+      v.setStations(near(), false);
+      expect(pins().length).toBe(5);
+      expect(groups().length).toBe(0);
+    });
+
+    it('an explicit false and the default behave the same when switching lists', () => {
+      const v = open();
+      v.setStations([...near(), FAR]);
+      v.setStations([vm('1'), vm('2')], false);
+      expect(pins().length).toBe(2);
+    });
+  });
+
+  describe('grouped', () => {
+    beforeEach(stubBrowser);
+
+    it('forms a group with the right number and leaves a far pin alone', () => {
+      const v = open();
+      v.setStations([...near(), FAR], true);
+      expect(groups().map((g) => g.textContent)).toEqual(['5']);
+      expect(pins().length).toBe(1);
+      expect(pins()[0]!.textContent).toBe('1,550');
+    });
+
+    it('passes cheapest in the marker options so the group can show its badge', () => {
+      const spy = vi.spyOn(L, 'marker');
+      const v = open();
+      v.setStations([vm('1', { cheapest: true }), vm('2')], true);
+      const flags = spy.mock.calls.map((c) => (c[1] as { cheapest?: boolean }).cheapest);
+      expect(flags).toEqual([true, false]);
+      expect(groups().length).toBe(1);
+      expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(true);
+    });
+
+    it('keeps the selected pin outside the group, visible and on top, at every zoom', () => {
+      const v = open();
+      v.setStations(near({ '3': { selected: true } }), true);
+      expect(groups().map((g) => g.textContent)).toEqual(['4']);
+      const sel = () => div.querySelectorAll('.price-pin--selected');
+      expect(sel().length).toBe(1);
+      expect(sel()[0]!.closest('.pin-group')).toBeNull();
+      const z = (el: Element) => Number.parseFloat((el.closest('.leaflet-marker-icon') as HTMLElement).style.zIndex);
+      expect(z(sel()[0]!)).toBeGreaterThan(z(groups()[0]!));
+      for (const zoom of [3, 6, 9, 14, 18]) {
+        v.focus({ lat: 28.13, lon: -16.7 }, zoom);
+        expect(sel().length).toBe(1);
+        expect(sel()[0]!.textContent).toBe('1,53');
+        expect(sel()[0]!.closest('.pin-group')).toBeNull();
+        expect(sel()[0]!.closest('.leaflet-marker-icon')).not.toBeNull();
+        // At high zoom leaflet.markercluster removes pins far off screen
+        // (removeOutsideVisibleBounds), so only the selected pin is left in the DOM.
+        // The total is therefore only meaningful at the lower zooms.
+        const total = groups().reduce((n, g) => n + Number(g.textContent), 0) + pins().length;
+        if (zoom <= 14) expect(total).toBe(5);
+      }
+    });
+
+    it('selecting another pin swaps them, and clearing the selection restores the number', () => {
+      const v = open();
+      v.setStations(near({ '3': { selected: true } }), true);
+      v.setStations(near({ '2': { selected: true } }), true);
+      expect(groups().map((g) => g.textContent)).toEqual(['4']);
+      expect(Array.from(div.querySelectorAll('.price-pin--selected')).map((e) => e.textContent)).toEqual(['1,52']);
+      expect(pins().length).toBe(1);
+      v.setStations(near(), true);
+      expect(groups().map((g) => g.textContent)).toEqual(['5']);
+      expect(pins().length).toBe(0);
+      expect(div.querySelectorAll('.price-pin--selected').length).toBe(0);
+    });
+
+    it('filtering updates the number and the badge, an empty list removes everything, the view stays', () => {
+      const v = open();
+      v.setStations(near({ '2': { cheapest: true } }), true);
+      expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(true);
+      const center = v.getCenter();
+      const zoom = v.getZoom();
+      v.setStations([vm('1'), vm('3'), vm('4')], true);
+      expect(groups().map((g) => g.textContent)).toEqual(['3']);
+      expect(groups()[0]!.classList.contains('pin-group--cheapest')).toBe(false);
+      v.setStations([], true);
+      expect(icons().length).toBe(0);
+      expect(groups().length).toBe(0);
+      expect(v.getCenter()).toEqual(center);
+      expect(v.getZoom()).toBe(zoom);
+    });
+
+    it('switching grouped to not grouped and back leaves no pins or groups behind', () => {
+      const v = open();
+      const list = [...near(), FAR];
+      v.setStations(list, true);
+      v.setStations(list, false);
+      expect(groups().length).toBe(0);
+      expect(pins().length).toBe(6);
+      expect(icons().length).toBe(6);
+      v.setStations(list, true);
+      expect(groups().map((g) => g.textContent)).toEqual(['5']);
+      expect(icons().length).toBe(2);
+      v.setStations(list, false);
+      expect(icons().length).toBe(6);
+      v.setStations([], false);
+      expect(icons().length).toBe(0);
+    });
+
+    it('destroy works with a group present', () => {
+      const v = open();
+      v.setStations(near(), true);
+      expect(groups().length).toBe(1);
+      expect(() => v.destroy()).not.toThrow();
+      expect(div.querySelector('.leaflet-pane')).toBeNull();
+      view = null;
+    });
+  });
+
+  describe.each([['not grouped', false], ['grouped', true]])('click and keyboard, %s', (_n, grouped) => {
+    beforeEach(stubBrowser);
+
+    function setup(): { cb: ReturnType<typeof vi.fn>; el: Element } {
+      const v = open();
+      const cb = vi.fn();
+      v.onMarkerClick(cb);
+      v.setStations([vm('50'), vm('1'), vm('2')], grouped);
+      const el = Array.from(pins()).find((p) => p.textContent === '1,550')!;
+      return { cb, el: el.closest('.leaflet-marker-icon')! };
+    }
+    const key = (el: Element, k: string, code: number) => {
+      for (const type of ['keydown', 'keypress']) {
+        el.dispatchEvent(new KeyboardEvent(type, { key: k, keyCode: code, bubbles: true, cancelable: true }));
+      }
+    };
+
+    it('a click calls the callback once with the id', () => {
+      const { cb, el } = setup();
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(cb).toHaveBeenCalledTimes(1);
+      expect(cb).toHaveBeenCalledWith('50');
+    });
+
+    it('Enter calls the callback once with the id', () => {
+      const { cb, el } = setup();
+      key(el, 'Enter', 13);
+      expect(cb).toHaveBeenCalledTimes(1);
+      expect(cb).toHaveBeenCalledWith('50');
+    });
+
+    it.each([['a', 65], [' ', 32], ['Tab', 9], ['Escape', 27]])('key %j does not call it', (k, code) => {
+      const { cb, el } = setup();
+      key(el, k, code);
+      expect(cb).not.toHaveBeenCalled();
     });
   });
 });
