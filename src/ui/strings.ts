@@ -67,6 +67,6 @@ export const S = {
     `${n} gasolineras agrupadas, desde ${price} €/L${cheapest ? ', incluye la más barata' : ''}`,
   areaAuto: 'Automática',
   areaAutoHelp: 'Cambia sola según tu ubicación.',
-  areaSwitched: (name: string): string => `Estás en ${name}. Zona cambiada.`,
+  areaSwitched: (name: string): string => `Zona según tu ubicación: ${name}.`,
   autoNeedsLocation: 'Activa la ubicación en los ajustes del navegador para detectar tu zona.',
 } as const;
