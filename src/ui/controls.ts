@@ -51,7 +51,8 @@ export function createControls(handlers: { onRefresh(): void; onLocate(): void; 
   refreshBtn.addEventListener('click', () => handlers.onRefresh());
 
   const areaLabel = h('span', { class: 'area-btn__label' });
-  const areaBtn = h('button', { class: 'area-btn', type: 'button' }, areaLabel);
+  const areaPin = h('span', { class: 'area-btn__pin', 'aria-hidden': 'true' }, '📍');
+  const areaBtn = h('button', { class: 'area-btn', type: 'button' }, areaPin, areaLabel);
   areaBtn.addEventListener('click', () => handlers.onArea());
 
   const buttons = h('div', { class: 'controls__buttons' }, locateBtn, refreshBtn);

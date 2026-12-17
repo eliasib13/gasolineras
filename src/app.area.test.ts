@@ -34,6 +34,7 @@ const ids = (h: Harness) => state(h).stations.map((s) => s.id);
 const brands = (h: Harness) => rows(h).map((r) => r.querySelector('.station-row__brand')!.textContent);
 const listText = (h: Harness) => h.root.querySelector('.list-state')?.textContent ?? '';
 const areaButton = (h: Harness) => h.root.querySelector('.area-btn') as HTMLButtonElement;
+const areaLabel = (h: Harness) => h.root.querySelector('.area-btn__label')!.textContent;
 const searchInput = (h: Harness) => h.root.querySelector('.list-search__input') as HTMLInputElement;
 const requestedAreas = (h: Harness) => h.fetchStations.mock.calls.map((c) => c[0]);
 const storedPrefs = (storage: MemoryStorage) =>
@@ -312,10 +313,10 @@ describe('changing area', () => {
 
   it('saves the area as fixed, shows its name and marks it in the list', async () => {
     const h = setup({ fetch: byArea });
-    expect(areaButton(h).textContent).toBe('Tenerife');
+    expect(areaLabel(h)).toBe('Tenerife');
     chooseArea(h, 'Madrid');
     expect(storedPrefs(h.storage)).toMatchObject({ area: '28', areaMode: 'fixed' });
-    expect(areaButton(h).textContent).toBe('Madrid');
+    expect(areaLabel(h)).toBe('Madrid');
     expect(isAreaDialogOpen(h)).toBe(false);
     await flush();
     areaButton(h).click();
@@ -533,7 +534,7 @@ describe('start-up', () => {
     await flush();
     expect(ids(h)).toEqual(['A', 'B', 'C']);
     expect(h.map.setStations.mock.lastCall![1]).toBe(false);
-    expect(areaButton(h).textContent).toBe('Tenerife');
+    expect(areaLabel(h)).toBe('Tenerife');
   });
 
   it('the choice survives a restart, and changing fuel keeps it', async () => {
@@ -581,7 +582,7 @@ describe('new user', () => {
     expect(state(h).area).toBeNull();
     expect(isAreaDialogOpen(h)).toBe(true);
     expect(mapOpts(h)?.bounds ?? SPAIN_BOUNDS).toEqual(SPAIN_BOUNDS);
-    expect(areaButton(h).textContent).toBe(S.chooseArea);
+    expect(areaLabel(h)).toBe(S.chooseArea);
 
     await h.app.refresh();
     h.win.dispatchEvent(new Event('online'));
