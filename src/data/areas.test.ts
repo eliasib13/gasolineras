@@ -138,12 +138,11 @@ describe('areaById', () => {
 });
 
 describe('groupsPins', () => {
-  it('is true for all 49 provinces', () => {
-    for (const a of provinces) expect(groupsPins(a.id), a.id).toBe(true);
+  it('is true for every area, islands included', () => {
+    for (const a of AREAS) expect(groupsPins(a.id), a.id).toBe(true);
   });
 
-  it('is false for all 11 islands and for null', () => {
-    for (const a of islands) expect(groupsPins(a.id), a.id).toBe(false);
+  it('is false without an area', () => {
     expect(groupsPins(null)).toBe(false);
   });
 });

@@ -256,7 +256,7 @@ describe('changing area', () => {
     expect(state(h).refreshing).toBe(true);
   });
 
-  it('no state and no pins ever mix two areas, and the grouping flag matches the pins', async () => {
+  it('no state and no pins ever mix two areas, and the pins are always grouped', async () => {
     const h = setup({ fetch: byArea });
     const own: Partial<Record<AreaId, string[]>> = { tenerife: ['A', 'B', 'C'], '28': ['M', 'N', 'O'] };
     const seen = new Set<string>();
@@ -277,16 +277,16 @@ describe('changing area', () => {
     for (const [markers, grouped] of calls) {
       const madrid = markers.some((m) => own['28']!.includes(m.id));
       expect(markers.every((m) => own[madrid ? '28' : 'tenerife']!.includes(m.id))).toBe(true);
-      expect(grouped).toBe(madrid);
+      expect(grouped).toBe(true);
     }
   });
 
-  it('removes the pins at once, with the grouping flag of the new area', async () => {
+  it('removes the pins at once, and groups them on islands and provinces', async () => {
     const p = pendingFetch();
     const h = setup({ fetch: p.fetch });
     p.requests[0]!.resolve(tenerifeResult());
     await flush();
-    expect(h.map.setStations.mock.lastCall![1]).toBe(false);
+    expect(h.map.setStations.mock.lastCall![1]).toBe(true);
     expect(lastMarkers(h)).toHaveLength(2);
     chooseArea(h, 'Madrid');
     expect(h.map.setStations.mock.lastCall).toEqual([[], true]);
@@ -294,7 +294,7 @@ describe('changing area', () => {
     await flush();
     expect(h.map.setStations.mock.lastCall![1]).toBe(true);
     chooseArea(h, 'El Hierro');
-    expect(h.map.setStations.mock.lastCall).toEqual([[], false]);
+    expect(h.map.setStations.mock.lastCall).toEqual([[], true]);
   });
 
   it('moves the map to the new area once, and not on a refresh', async () => {
@@ -532,7 +532,7 @@ describe('start-up', () => {
     expect(requestedAreas(h)).toEqual(['tenerife']);
     await flush();
     expect(ids(h)).toEqual(['A', 'B', 'C']);
-    expect(h.map.setStations.mock.lastCall![1]).toBe(false);
+    expect(h.map.setStations.mock.lastCall![1]).toBe(true);
     expect(areaLabel(h)).toBe('Tenerife');
   });
 
