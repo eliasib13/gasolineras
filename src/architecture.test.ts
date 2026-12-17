@@ -76,6 +76,12 @@ describe('architecture', () => {
     expect(bad).toEqual([]);
   });
 
+  it('network calls appear only in src/data/api.ts', () => {
+    const network = /\bfetch\(|\bXMLHttpRequest\b|\bsendBeacon\b|\bWebSocket\b|\bEventSource\b/;
+    const bad = FILES.filter((f) => f !== 'data/api.ts' && network.test(code(f)));
+    expect(bad).toEqual([]);
+  });
+
   it('leaflet.markercluster appears only in src/map/pinGroups.ts', () => {
     const bad = FILES.filter((f) => f !== 'map/pinGroups.ts' && /leaflet\.markercluster/.test(code(f)));
     expect(bad).toEqual([]);
