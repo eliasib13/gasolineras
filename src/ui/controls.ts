@@ -89,8 +89,9 @@ export function createControls(handlers: { onRefresh(): void; onLocate(): void; 
     if (p.notice) text = p.notice;
     else if (!p.online && p.hasStations) text = S.offlineWithData(when);
     else if (!p.online) text = S.offlineNoData;
-    else if (p.lastError && p.hasStations) {
-      text = S.staleData(S.errorText(p.lastError), when);
+    else if (p.lastError) {
+      const error = S.errorText(p.lastError);
+      text = p.hasStations ? S.staleData(error, when) : error;
       retry = true;
     } else if (p.dataSource === 'cache' && p.hasStations) {
       text = p.refreshing ? S.cachedLoading(when) : S.cachedData(when);
