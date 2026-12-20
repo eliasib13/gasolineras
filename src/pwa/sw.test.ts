@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
 const ORIGIN = 'https://app.test';
@@ -72,7 +73,8 @@ function makeCache(): FakeCache {
 let env: Env;
 
 function loadServiceWorker(): Env {
-  const source = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
+  const file = resolve(process.cwd(), 'public/sw.js');
+  const source = readFileSync(file, 'utf8');
   const handlers: Record<string, Handler[]> = {};
   const store = new Map<string, FakeCache>();
   const fetchFn: Mock<(req: unknown) => Promise<Response>> = vi.fn(
@@ -130,7 +132,8 @@ function loadServiceWorker(): Env {
     Response,
   };
 
-  runInNewContext(source, sandbox, { filename: 'public/sw.js' });
+  // A file URL, not a bare path: coverage keeps only scripts it can map back to a file.
+  runInNewContext(source, sandbox, { filename: pathToFileURL(file).href });
 
   return { handlers, self, store, caches: cachesObj, fetch: fetchFn, skipWaiting, claim };
 }
@@ -393,6 +396,15 @@ describe('public/sw.js install: hashed assets referenced by index.html', () => {
     expect(fetched.some((u) => u.includes('other.test'))).toBe(false);
     expect(fetched.some((u) => u.includes('not-asset'))).toBe(false);
     expect(fetched).toHaveLength(SHELL_URLS.length + ASSET_URLS.length);
+  });
+
+  it('skips a URL that cannot be parsed and still caches the assets after it', async () => {
+    serve('<script src="http://[broken"></script><script src="./assets/ok.js"></script>');
+    await install();
+
+    const cache = env.store.get('tgp-shell-v3')!;
+    expect([...cache.entries.keys()].sort()).toEqual([...SHELL_URLS, 'https://app.test/assets/ok.js'].sort());
+    expect(env.skipWaiting).toHaveBeenCalledTimes(1);
   });
 
   it('resolves assets against the registration scope', async () => {
