@@ -45,6 +45,73 @@ function emptyMessage(p: StationListProps, areaName: string): string {
   return fav ? S.noFavoritesForFuel(p.fuel.label) : S.noStationsForFuel(p.fuel.label);
 }
 
+const pressed = (on: boolean): string => (on ? 'true' : 'false');
+
+/** Why distance sorting is off; empty when it is on. */
+function hintText(p: StationListProps): string {
+  if (p.canSortByDistance) return '';
+  return p.geoStatus === 'pending' ? S.locationPending : S.locationDenied;
+}
+
+function badges(item: StationListItem): HTMLElement {
+  return h(
+    'span',
+    { class: 'badges' },
+    item.openState === 'open' ? h('span', { class: 'badge badge--open' }, S.open) : null,
+    item.openState === 'closed' ? h('span', { class: 'badge badge--closed' }, S.closed) : null,
+    item.isCheapest ? h('span', { class: 'badge badge--cheapest' }, S.cheapest) : null,
+  );
+}
+
+function favoriteButton(favorite: boolean, onToggle: () => void): HTMLElement {
+  const star = h(
+    'button',
+    {
+      type: 'button',
+      class: 'fav-btn',
+      'aria-pressed': pressed(favorite),
+      'aria-label': favorite ? S.favoriteRemove : S.favoriteAdd,
+    },
+    favorite ? '★' : '☆',
+  );
+  star.addEventListener('click', onToggle);
+  return star;
+}
+
+function stationRow(item: StationListItem, onSelect: (id: string) => void, onToggleFavorite: (id: string) => void): HTMLElement {
+  const s = item.station;
+  const brand = s.brand || S.unbranded;
+  const distance = item.distanceKm !== null ? formatDistance(item.distanceKm) : null;
+  const label = [brand, formatPrice(item.price), distance].filter(Boolean).join(', ');
+  const b = h(
+    'button',
+    { class: 'station-row', type: 'button', 'aria-label': label },
+    h(
+      'span',
+      { class: 'station-row__main' },
+      h('span', { class: 'station-row__brand' }, brand),
+      h('span', { class: 'station-row__addr' }, `${s.address} · ${s.municipality}`),
+      distance !== null ? h('span', { class: 'station-row__dist' }, distance) : null,
+      badges(item),
+    ),
+    h('span', { class: `price price--${item.tier}` }, formatPrice(item.price)),
+  );
+  b.addEventListener('click', () => onSelect(s.id));
+  return h('li', { class: 'station-item' }, b, favoriteButton(item.favorite, () => onToggleFavorite(s.id)));
+}
+
+function errorState(lastError: FetchErrorKind | null, onRetry: () => void): HTMLElement {
+  const retry = h('button', { type: 'button', class: 'retry-btn' }, S.retry);
+  retry.addEventListener('click', () => onRetry());
+  return h(
+    'div',
+    { class: 'list-state' },
+    h('p', {}, S.loadFailed),
+    lastError ? h('p', { class: 'list-state__detail' }, S.errorText(lastError)) : null,
+    retry,
+  );
+}
+
 export function createStationList(handlers: {
   onSelect(id: string): void;
   onSort(s: SortBy): void;
@@ -112,47 +179,6 @@ export function createStationList(handlers: {
     if (content.firstChild !== node) content.replaceChildren(node);
   }
 
-  function row(item: StationListItem): HTMLElement {
-    const s = item.station;
-    const brand = s.brand || S.unbranded;
-    const label = [brand, formatPrice(item.price), item.distanceKm !== null ? formatDistance(item.distanceKm) : null]
-      .filter(Boolean)
-      .join(', ');
-    const badges = h(
-      'span',
-      { class: 'badges' },
-      item.openState === 'open' ? h('span', { class: 'badge badge--open' }, S.open) : null,
-      item.openState === 'closed' ? h('span', { class: 'badge badge--closed' }, S.closed) : null,
-      item.isCheapest ? h('span', { class: 'badge badge--cheapest' }, S.cheapest) : null,
-    );
-    const b = h(
-      'button',
-      { class: 'station-row', type: 'button', 'aria-label': label },
-      h(
-        'span',
-        { class: 'station-row__main' },
-        h('span', { class: 'station-row__brand' }, brand),
-        h('span', { class: 'station-row__addr' }, `${s.address} · ${s.municipality}`),
-        item.distanceKm !== null ? h('span', { class: 'station-row__dist' }, formatDistance(item.distanceKm)) : null,
-        badges,
-      ),
-      h('span', { class: `price price--${item.tier}` }, formatPrice(item.price)),
-    );
-    b.addEventListener('click', () => handlers.onSelect(s.id));
-    const star = h(
-      'button',
-      {
-        type: 'button',
-        class: 'fav-btn',
-        'aria-pressed': item.favorite ? 'true' : 'false',
-        'aria-label': item.favorite ? S.favoriteRemove : S.favoriteAdd,
-      },
-      item.favorite ? '★' : '☆',
-    );
-    star.addEventListener('click', () => handlers.onToggleFavorite(s.id));
-    return h('li', { class: 'station-item' }, b, star);
-  }
-
   function updateRows(items: StationListItem[]): void {
     const prevIds = [...rows.keys()];
     const sameOrder = prevIds.length === items.length && items.every((item, i) => item.station.id === prevIds[i]);
@@ -165,7 +191,7 @@ export function createStationList(handlers: {
         next.set(id, old);
         continue;
       }
-      const li = row(item);
+      const li = stationRow(item, handlers.onSelect, handlers.onToggleFavorite);
       if (old && sameOrder) old.li.replaceWith(li);
       next.set(id, { key, li });
     }
@@ -177,12 +203,12 @@ export function createStationList(handlers: {
     if (input.value !== p.query) input.value = p.query;
     clear.hidden = p.query === '';
     title.textContent = S.stationsCount(p.items.length, p.fuel.label);
-    scopeAll.setAttribute('aria-pressed', p.scope === 'all' ? 'true' : 'false');
-    scopeFav.setAttribute('aria-pressed', p.scope === 'favorites' ? 'true' : 'false');
-    nearest.setAttribute('aria-pressed', p.sortBy === 'distance' ? 'true' : 'false');
-    cheapest.setAttribute('aria-pressed', p.sortBy === 'price' ? 'true' : 'false');
+    scopeAll.setAttribute('aria-pressed', pressed(p.scope === 'all'));
+    scopeFav.setAttribute('aria-pressed', pressed(p.scope === 'favorites'));
+    nearest.setAttribute('aria-pressed', pressed(p.sortBy === 'distance'));
+    cheapest.setAttribute('aria-pressed', pressed(p.sortBy === 'price'));
     nearest.disabled = !p.canSortByDistance;
-    hint.textContent = p.canSortByDistance ? '' : p.geoStatus === 'pending' ? S.locationPending : S.locationDenied;
+    hint.textContent = hintText(p);
     hint.hidden = p.canSortByDistance;
 
     if (p.areaName === null) {
@@ -192,17 +218,7 @@ export function createStationList(handlers: {
     } else if (p.status === 'loading') {
       content.replaceChildren(h('p', { class: 'list-state' }, S.loading));
     } else if (p.status === 'error') {
-      const retry = h('button', { type: 'button', class: 'retry-btn' }, S.retry);
-      retry.addEventListener('click', () => handlers.onRetry());
-      content.replaceChildren(
-        h(
-          'div',
-          { class: 'list-state' },
-          h('p', {}, S.loadFailed),
-          p.lastError ? h('p', { class: 'list-state__detail' }, S.errorText(p.lastError)) : null,
-          retry,
-        ),
-      );
+      content.replaceChildren(errorState(p.lastError, handlers.onRetry));
     } else if (p.items.length === 0) {
       content.replaceChildren(h('p', { class: 'list-state' }, emptyMessage(p, p.areaName)));
     } else {
