@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatDistance } from './domain/format';
 import { haversineKm } from './domain/geo';
 import { loadCachedStations } from './state/stationCache';
@@ -9,6 +9,7 @@ import {
   result, rows, seedCache, setup, stA, stB, stC, useAppHarness, type Harness,
 } from './test/appHarness';
 import { makeStation } from './test/factories';
+import { narrowMatchMedia, replaceMatchMedia } from './test/matchMedia';
 import type { StationsResult } from './types';
 
 useAppHarness();
@@ -694,10 +695,18 @@ describe('user marker follows position appearing or disappearing', () => {
 
 describe('Addendum B: map container and panel-aware inset', () => {
   let heightSpy: ReturnType<typeof vi.spyOn> | null = null;
+  let restoreMatchMedia: (() => void) | null = null;
+
+  // The B5 insets are the phone-sized ones: pin the viewport narrow.
+  beforeEach(() => {
+    restoreMatchMedia = replaceMatchMedia(narrowMatchMedia);
+  });
 
   afterEach(() => {
     heightSpy?.mockRestore();
     heightSpy = null;
+    restoreMatchMedia?.();
+    restoreMatchMedia = null;
   });
 
   type MapOpts = { bottomInset?: () => number; storage?: unknown };
