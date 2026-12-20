@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import L from 'leaflet';
 import { createMapView } from './mapView';
 import type { MapView } from './mapView';
 import type { MarkerViewModel } from '../types';
 import { OSM_ATTRIBUTION } from './tileStyles';
 import { SPAIN_BOUNDS } from '../data/areas';
+import { replaceMatchMedia } from '../test/matchMedia';
 
 // Assumed API (src/map/mapView.ts):
 //   fitArea(bounds: Bounds): void           (replaces fitTenerife)
@@ -529,6 +530,7 @@ describe('pins: grouping flag', () => {
 
   describe('not grouped (default)', () => {
     it('puts every pin on the map, also overlapping ones, and creates no group, without matchMedia', () => {
+      onTestFinished(replaceMatchMedia(undefined));
       expect(typeof window.matchMedia).toBe('undefined');
       const v = open();
       v.setStations(near());
